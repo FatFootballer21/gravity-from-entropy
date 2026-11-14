@@ -40,11 +40,12 @@ python3 -m pip install -e ".[dev]"
 ```
 docs/formalism.md      formalism locked down from the papers (Phase 0)
 docs/validation.md     results of the three validation gates
+PLAN.md                remaining work, in order, with pass conditions
 gfe/metric.py          Lorentzian metric, connection, curvature
 gfe/forms.py           0/1/2-form sectors, induced metrics, flattening
-gfe/matter.py          Dirac-Kahler field -> induced metric
-gfe/qre.py             GQRE action kernel
-gfe/variations.py      numerical functional derivatives, G-field
+gfe/calculus.py        covariant/exterior/codifferential operators on n-forms
+gfe/matter.py          Dirac-Kahler field -> induced metric, theta sectors
+gfe/variations.py      modified field equations (Eq. 66-68), beta <-> G_N
 gfe/backgrounds/       flat, Schwarzschild, FRW
 gfe/validate/          gr_limit, area_law, friedmann
 gfe/simulate.py        (Phase 6) first simulation
