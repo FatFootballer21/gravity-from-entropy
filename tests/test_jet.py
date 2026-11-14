@@ -246,3 +246,92 @@ def test_metric_jet_reproduces_exact_derivatives():
     assert np.max(np.abs(j.f - g)) == 0.0
     assert np.max(np.abs(j.df - dg)) == 0.0
     assert np.max(np.abs(j.ddf - ddg)) == 0.0
+
+
+# --------------------------------------------------------------------------
+# Curvature jets: exact second derivatives of Gamma
+# --------------------------------------------------------------------------
+
+
+def _dgamma_jet_array(cj, sig):
+    d = cj["d"]
+    return np.array(
+        [
+            [
+                [cj["dgamma"][sig][l][m][n].f for n in range(d)]
+                for m in range(d)
+            ]
+            for l in range(d)
+        ]
+    )
+
+
+def _dgamma_jet_grad(cj, sig, tau):
+    d = cj["d"]
+    return np.array(
+        [
+            [
+                [cj["dgamma"][sig][l][m][n].df[tau] for n in range(d)]
+                for m in range(d)
+            ]
+            for l in range(d)
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "factory,coords",
+    [
+        (lambda: __import__("gfe.derivatives", fromlist=["x"]).schwarzschild_exact(1.0), [0.0, 4.0, 1.1, 0.3]),
+        (lambda: __import__("gfe.derivatives", fromlist=["x"]).frw_exact(1.0, 0.7), [0.5, 0.2, -0.1, 0.4]),
+        (lambda: __import__("gfe.derivatives", fromlist=["x"]).frw_exact_powerlaw(1.0, 2 / 3, 1.0), [2.0, 0.2, -0.1, 0.4]),
+    ],
+)
+def test_curvature_jet_reproduces_christoffel_and_its_derivatives(factory, coords):
+    """Gamma and dGamma must both come out of the jet route exactly.
+
+    d^2 Gamma is compared against a Richardson-free central difference of the
+    exact dGamma, which is an independent evaluation: it only ever calls
+    `christoffel_exact`, never the jet code.
+    """
+    from gfe.derivatives import christoffel_exact
+    from gfe.jet import curvature_jet
+
+    em = factory()
+    pt = np.array(coords)
+    cj = curvature_jet(em, pt)
+
+    gamma, dgamma = christoffel_exact(em, pt)
+
+    for sig in range(4):
+        assert np.allclose(_dgamma_jet_array(cj, sig), dgamma[sig], atol=1e-11)
+
+    h = 1e-4
+    for tau in range(4):
+        e = h * np.eye(4)[tau]
+        num = (christoffel_exact(em, pt + e)[1] - christoffel_exact(em, pt - e)[1]) / (2 * h)
+        for sig in range(4):
+            got = _dgamma_jet_grad(cj, sig, tau)
+            scale = max(np.max(np.abs(num[sig])), 1.0)
+            assert np.max(np.abs(got - num[sig])) / scale < 1e-6, (sig, tau)
+
+
+def test_curvature_jet_levels_are_not_shifted():
+    """Regression for a level-shift bug.
+
+    Assigning `base.ddf[sig]` to the jet's *gradient* slot put a second
+    derivative where a first belonged. The value stayed right, so a
+    value-only check passed; the gradient was wrong by construction.
+    """
+    from gfe.derivatives import christoffel_exact, schwarzschild_exact
+    from gfe.jet import curvature_jet
+
+    em = schwarzschild_exact(1.0)
+    pt = np.array([0.0, 4.0, 1.1, 0.3])
+    cj = curvature_jet(em, pt)
+    _, dgamma = christoffel_exact(em, pt)
+
+    # The jet's own gradient is a SECOND derivative, so it must differ from
+    # the first derivative stored in its value slot.
+    j = cj["dgamma"][2][1][3][3]
+    assert abs(j.f - j.df[2]) > 1e-6, "value and gradient slots look aligned; levels may be shifted"

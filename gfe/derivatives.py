@@ -70,11 +70,19 @@ class ExactMetric:
         Used in error messages and test output.
     """
 
-    def __init__(self, metric, dmetric, ddmetric, name: str = "<unnamed>"):
+    def __init__(self, metric, dmetric, ddmetric, name: str = "<unnamed>", dddmetric=None):
         self.metric = metric
         self.dmetric = dmetric
         self.ddmetric = ddmetric
+        # Third derivatives are needed only to differentiate the G-field
+        # constraint (PLAN.md 1.1b). They are generated symbolically by
+        # scripts/gen_background_derivs.py rather than hand-derived.
+        self.dddmetric = dddmetric
         self.name = name
+
+    @property
+    def has_third_derivatives(self) -> bool:
+        return self.dddmetric is not None
 
     def __call__(self, coords) -> np.ndarray:
         return self.metric(np.asarray(coords, dtype=float))
@@ -84,8 +92,56 @@ class ExactMetric:
         c = np.asarray(coords, dtype=float)
         return self.metric(c), self.dmetric(c), self.ddmetric(c)
 
+    def third_derivs(self, coords) -> np.ndarray:
+        """d^3 g / dx^a dx^b dx^c at coords, shape (d,d,d,d,d).
+
+        Raises rather than silently returning zeros, because a wrong third
+        derivative propagates into Theta and then into the field equations,
+        where it is invisible: the field equations would still look
+        self-consistent, just wrong.
+        """
+        if self.dddmetric is None:
+            raise NotImplementedError(
+                f"{self.name} has no exact third derivatives; "
+                "regenerate with scripts/gen_background_derivs.py"
+            )
+        return self.dddmetric(np.asarray(coords, dtype=float))
+
     def __repr__(self) -> str:
         return f"ExactMetric({self.name})"
+
+
+
+# --------------------------------------------------------------------------
+# Third derivatives from the generated tables
+# --------------------------------------------------------------------------
+
+
+def _third_from_table(fn, params, d: int = 4):
+    """Adapt a generated table (keyed by 3-tuples) to a (d,..,d) array.
+
+    The generated module returns d^3 g / dx^a dx^b dx^c for each (a,b,c). The
+    ExactMetric interface wants the full 5-index array, so assemble it once
+    per call and cache nothing: the tables are cheap and stateless.
+
+    If the background has more than 4 coordinates the generated table does not
+    apply, and this raises rather than returning zeros.
+    """
+
+    def dddmetric(coords):
+        if d != 4:
+            raise NotImplementedError(
+                "generated third derivatives are available for d = 4 only"
+            )
+        table = fn(tuple(np.asarray(coords, dtype=float)), tuple(params))
+        out = np.zeros((d, d, d, d, d))
+        for a in range(d):
+            for b in range(d):
+                for c in range(d):
+                    out[a, b, c] = table[(a, b, c)]
+        return out
+
+    return dddmetric
 
 
 # --------------------------------------------------------------------------
@@ -106,7 +162,10 @@ def flat_metric(d: int = 4) -> ExactMetric:
     def ddmetric(coords):
         return np.zeros((d, d, d, d))
 
-    return ExactMetric(metric, dmetric, ddmetric, name=f"flat(d={d})")
+    def dddmetric(coords):
+        return np.zeros((d, d, d, d, d))
+
+    return ExactMetric(metric, dmetric, ddmetric, name=f"flat(d={d})", dddmetric=dddmetric)
 
 
 # --------------------------------------------------------------------------
@@ -187,7 +246,12 @@ def schwarzschild_exact(Rs: float = 1.0) -> ExactMetric:
         out[2, 2, 3, 3] = 2.0 * r * r * (c * c - s * s)
         return out
 
-    return ExactMetric(metric, dmetric, ddmetric, name=f"schwarzschild(Rs={Rs})")
+    from .backgrounds_derivs import schwarzschild_ddd
+
+    ddd = _third_from_table(schwarzschild_ddd, [float(Rs)])
+    return ExactMetric(
+        metric, dmetric, ddmetric, name=f"schwarzschild(Rs={Rs})", dddmetric=ddd
+    )
 
 
 # --------------------------------------------------------------------------
@@ -239,7 +303,12 @@ def frw_exact(a0: float = 1.0, H: float = 0.0, k: int = 0) -> ExactMetric:
             out[0, 0, i, i] = 2.0 * H * H
         return out
 
-    return ExactMetric(metric, dmetric, ddmetric, name=f"frw(a0={a0}, H={H})")
+    from .backgrounds_derivs import frw_linear_ddd
+
+    ddd = _third_from_table(frw_linear_ddd, [float(a0), float(H)])
+    return ExactMetric(
+        metric, dmetric, ddmetric, name=f"frw(a0={a0}, H={H})", dddmetric=ddd
+    )
 
 
 def frw_exact_powerlaw(a0: float = 1.0, n: float = 0.5, t0: float = 1.0) -> ExactMetric:
@@ -281,7 +350,12 @@ def frw_exact_powerlaw(a0: float = 1.0, n: float = 0.5, t0: float = 1.0) -> Exac
             out[0, 0, i, i] = 2.0 * (ap * ap + a * app)
         return out
 
-    return ExactMetric(metric, dmetric, ddmetric, name=f"frw_pl(n={n})")
+    from .backgrounds_derivs import frw_powerlaw_ddd
+
+    ddd = _third_from_table(frw_powerlaw_ddd, [float(a0), float(n), float(t0)])
+    return ExactMetric(
+        metric, dmetric, ddmetric, name=f"frw_pl(n={n})", dddmetric=ddd
+    )
 
 
 # --------------------------------------------------------------------------

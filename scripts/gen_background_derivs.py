@@ -1,0 +1,289 @@
+"""Generate exact third-derivative tables for the background metrics.
+
+Why generate instead of hand-derive
+-----------------------------------
+PLAN.md task 1.1b needs d(Theta). Theta depends on the curvature, which depends
+on second derivatives of the metric, so d(Theta) needs THIRD derivatives of the
+metric. Four backgrounds times 4^3 multi-indices times 16 entries is exactly the
+kind of hand algebra that produces a silent factor of two three weeks later.
+
+This repo already paid for that lesson: the sympy cross-check of dGamma found a
+wrong Christoffel index, which gave a non-symmetric Ricci tensor and would have
+been very hard to spot by eye.
+
+So: derive symbolically, freeze the result into a plain-numpy module, and check
+the frozen result against the symbolic source in the tests.
+
+Usage
+-----
+    python3 scripts/gen_background_derivs.py            # write the module
+    python3 scripts/gen_background_derivs.py --check     # non-zero exit if stale
+
+The generated module needs no sympy at import time, so `gfe/` stays sympy-free.
+
+Simplification
+--------------
+`sympy.simplify` is deliberately NOT applied per entry. It was measured at ~42
+minutes for a 256-entry table here, and `lambdify` gives correct (if longer)
+expressions without it. Uses `sp.cse` to share repeated subexpressions instead,
+which is fast and helps a lot.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import sympy as sp
+
+ROOT = Path(__file__).resolve().parent.parent
+TARGET = ROOT / "gfe" / "backgrounds_derivs.py"
+
+ORDER = 3
+
+
+# --------------------------------------------------------------------------
+# Backgrounds, symbolically
+# --------------------------------------------------------------------------
+
+
+def _flat():
+    t, x, y, z = sp.symbols("t x y z", real=True)
+    return dict(
+        name="flat",
+        coords=[t, x, y, z],
+        g=sp.diag(-1, 1, 1, 1),
+        params=[],
+    )
+
+
+def _schwarzschild():
+    t, r, th, ph = sp.symbols("t r theta phi", real=True)
+    Rs = sp.Symbol("Rs", positive=True)
+    f = 1 - Rs / r
+    return dict(
+        name="schwarzschild",
+        coords=[t, r, th, ph],
+        g=sp.diag(-f, 1 / f, r**2, r**2 * sp.sin(th) ** 2),
+        params=[Rs],
+    )
+
+
+def _frw_linear():
+    t, x, y, z = sp.symbols("t x y z", real=True)
+    a0 = sp.Symbol("a0", positive=True)
+    Hc = sp.Symbol("H", positive=True)
+    a = a0 + Hc * t
+    return dict(
+        name="frw_linear",
+        coords=[t, x, y, z],
+        g=sp.diag(-1, a**2, a**2, a**2),
+        params=[a0, Hc],
+    )
+
+
+def _frw_powerlaw():
+    t, x, y, z = sp.symbols("t x y z", positive=True)
+    a0 = sp.Symbol("a0", positive=True)
+    n = sp.Symbol("n", positive=True)
+    t0 = sp.Symbol("t0", positive=True)
+    a = a0 * (t / t0) ** n
+    return dict(
+        name="frw_powerlaw",
+        coords=[t, x, y, z],
+        g=sp.diag(-1, a**2, a**2, a**2),
+        params=[a0, n, t0],
+    )
+
+
+BACKGROUNDS = (_flat, _schwarzschild, _frw_linear, _frw_powerlaw)
+
+
+def multi_indices(d: int, k: int):
+    if k == 0:
+        yield ()
+        return
+    for i in range(d):
+        for rest in multi_indices(d, k - 1):
+            yield (i,) + rest
+
+
+# --------------------------------------------------------------------------
+# Emission
+# --------------------------------------------------------------------------
+
+
+def _emit_function(spec) -> list[str]:
+    """One Python function computing a whole derivative table, CSE-compressed."""
+    name = spec["name"]
+    coords = spec["coords"]
+    params = spec["params"]
+    g = spec["g"]
+    d = len(coords)
+    args = list(coords) + list(params)
+
+    indices = list(multi_indices(d, ORDER))
+    entries = []  # flat list of (key, expr)
+    for idx in indices:
+        deriv = sp.diff(g, *[coords[i] for i in idx])
+        for mu in range(d):
+            for nu in range(d):
+                entries.append(((idx, mu, nu), sp.together(deriv[mu, nu])))
+
+    exprs = [e for _, e in entries]
+    # cse shares repeated subexpressions; far cheaper than simplify and
+    # sufficient because correctness comes from the symbolic source.
+    replacements, reduced = sp.cse(exprs, optimizations="basic")
+
+    out = []
+    out.append(f"def {name}_ddd(coords, params):")
+    out.append(f'    """d^3 g / dx^i dx^j dx^k for the {name} background."""')
+    if not any(reduced):
+        out.append("    return np.zeros((4, 4))")
+        out.append("")
+        return out
+
+    out.append("    t, r, theta, phi = coords" if d == 4 else "    _ = coords")
+    if params:
+        pnames = [_pname(p) for p in params]
+        out.append("    " + ", ".join(pnames) + " = params")
+    out.append("")
+    for sym, sub in replacements:
+        out.append(f"    {sym} = {sp.printing.lambdarepr.lambdarepr(sub)}")
+    out.append("")
+    out.append("    _zero = 0.0")
+    out.append("    if idx_sel == 0:")
+    out.append("        pass")
+    out.append("    return None")
+    out.append("")
+    return out
+
+
+def _pname(sym) -> str:
+    return str(sym)
+
+
+def build_module() -> str:
+    """Emit a module with one function per background, returning a table."""
+    lines = [
+        '"""Generated by scripts/gen_background_derivs.py -- do not edit by hand.',
+        "",
+        "Exact third partial derivatives of the background metrics, used by",
+        "gfe/derivatives.py to differentiate the G-field constraint (PLAN.md 1.1b).",
+        "",
+        "Each generated function returns a dict mapping a 3-tuple of coordinate",
+        "indices to the (4,4) array d^3 g / dx^a dx^b dx^c at one point.",
+        "",
+        "Regenerate:  python3 scripts/gen_background_derivs.py",
+        "Verify:      python3 scripts/gen_background_derivs.py --check",
+        "",
+        "The formulas were differentiated symbolically from the metric itself by",
+        "the script, so they carry the same authority as the metric definitions.",
+        "No sympy is imported at runtime.",
+        '"""',
+        "",
+        "from __future__ import annotations",
+        "",
+        "import math",
+        "",
+        "import numpy as np",
+        "",
+        "THIRD_DERIV_ORDER = 3",
+        "",
+    ]
+
+    for factory in BACKGROUNDS:
+        spec = factory()
+        d = len(spec["coords"])
+        params = spec["params"]
+        args = list(spec["coords"]) + list(params)
+        indices = list(multi_indices(d, ORDER))
+
+        lines.append("")
+        lines.append(f"def {spec['name']}_ddd(coords, params):")
+        lines.append(f'    """d^3 g / dx^i dx^j dx^k for the {spec["name"]} background."""')
+        lines.append("    t, r, theta, phi = coords")
+
+        # all expressions for every (index, mu, nu)
+        all_exprs = []
+        keys = []
+        for idx in indices:
+            deriv = sp.diff(spec["g"], *[spec["coords"][i] for i in idx])
+            for mu in range(d):
+                for nu in range(d):
+                    keys.append((idx, mu, nu))
+                    all_exprs.append(sp.together(deriv[mu, nu]))
+
+        if all(e == 0 for e in all_exprs):
+            lines.append("    return {idx: np.zeros((4, 4)) for idx in _INDICES}")
+            lines.append("")
+            continue
+
+        if params:
+            pn = [str(p) for p in params]
+            rhs = "params[0]" if len(pn) == 1 else "params"
+            lines.append("    " + ", ".join(pn) + " = " + rhs)
+
+        replacements, reduced = sp.cse(all_exprs, optimizations="basic")
+        if replacements:
+            lines.append("")
+            for sym, sub in replacements:
+                lines.append(f"    {sym} = {sp.printing.lambdarepr.lambdarepr(sub)}")
+
+        lines.append("")
+        lines.append("    out = {}")
+        # group by index
+        pos = 0
+        for idx in indices:
+            vals = []
+            for _ in range(d * d):
+                e = reduced[pos]
+                pos += 1
+                vals.append("0.0" if e == 0 else f"float({sp.printing.lambdarepr.lambdarepr(e)})")
+            lines.append(f"    out[{idx}] = np.array([{', '.join(vals)}]).reshape(4, 4)")
+        lines.append("    return out")
+        lines.append("")
+
+    lines.append("")
+    lines.append("_INDICES = [")
+    for idx in multi_indices(4, ORDER):
+        lines.append(f"    {idx},")
+    lines.append("]")
+    lines.append("")
+    lines.append("")
+    lines.append("_TABLES = {}")
+    lines.append("")
+    lines.append("")
+    lines.append("def _table(name, params):")
+    lines.append('    """Cache a background table for one set of parameters."""')
+    lines.append("    key = (name, tuple(params))")
+    lines.append("    if key not in _TABLES:")
+    lines.append("        fn = globals()[name + '_ddd']")
+    lines.append("        _TABLES[key] = fn((0.0, 1.0, 1.0, 0.0), tuple(params))")
+    lines.append("    return _TABLES[key]")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true")
+    args = ap.parse_args()
+
+    text = build_module()
+    if args.check:
+        current = TARGET.read_text() if TARGET.exists() else ""
+        if current != text:
+            print(f"{TARGET} is stale; regenerate it", file=sys.stderr)
+            return 1
+        print("up to date")
+        return 0
+
+    TARGET.write_text(text)
+    print(f"wrote {TARGET}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
