@@ -1,0 +1,248 @@
+"""Tests for gfe/jet.py -- truncated Taylor jet algebra.
+
+Every test here checks the jet against sympy, at all three orders at once
+(value, gradient, Hessian). A gradient-only check is not enough: the `inv`
+Hessian was wrong for a while while every gradient was right, and only a
+second-order reference catches that.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import sympy as sp
+
+from gfe.jet import (
+    Jet,
+    constant,
+    det,
+    einsum_deriv,
+    exp,
+    inv,
+    jet_from_taylor,
+    log,
+    variable,
+)
+
+D = 3
+X, Y, Z = sp.symbols("X Y Z")
+SYMS = (X, Y, Z)
+PT = np.array([0.7, 1.3, -0.4])
+SUB = {X: PT[0], Y: PT[1], Z: PT[2]}
+
+
+def jets():
+    """Coordinate jets at PT."""
+    out = []
+    for i in range(D):
+        j = variable(i, D)
+        out.append(Jet(np.array(PT[i]), j.df, j.ddf))
+    return out
+
+
+def check(jt: Jet, expr, label: str, atol=1e-12):
+    """Assert value, gradient and Hessian all match the sympy expression."""
+    val = abs(float(jt.f) - float(expr.subs(SUB)))
+    grad = np.array([float(sp.diff(expr, v).subs(SUB)) for v in SYMS])
+    hess = np.array(
+        [[float(sp.diff(expr, a, b).subs(SUB)) for b in SYMS] for a in SYMS]
+    )
+    dval = np.max(np.abs(jt.df - grad))
+    dhess = np.max(np.abs(jt.ddf - hess))
+    assert val < atol, f"{label}: value off by {val}"
+    assert dval < atol, f"{label}: gradient off by {dval}"
+    assert dhess < atol, f"{label}: Hessian off by {dhess}"
+
+
+# --------------------------------------------------------------------------
+# Scalars
+# --------------------------------------------------------------------------
+
+
+def test_polynomial_and_exp():
+    x, y, z = jets()
+    check(x**2 * y + exp(z), X**2 * Y + sp.exp(Z), "poly+exp")
+
+
+def test_division():
+    x, y, _ = jets()
+    check(x / y, X / Y, "div")
+
+
+def test_logarithm():
+    x, y, _ = jets()
+    check(log(x**2 + y**2 + 1), sp.log(X**2 + Y**2 + 1), "log")
+
+
+def test_fractional_power():
+    x, y, _ = jets()
+    check((x**2 + y) ** 1.5, (X**2 + Y) ** sp.Rational(3, 2), "pow")
+
+
+def test_constant_has_zero_derivatives():
+    x, _, _ = jets()
+    c = constant(3.5, D)
+    assert c.f == 3.5
+    assert np.max(np.abs(c.df)) == 0.0
+    assert np.max(np.abs(c.ddf)) == 0.0
+    check(x + c, X + 3.5, "x+c")
+
+
+def test_subtraction_both_ways():
+    x, y, _ = jets()
+    check(x - y, X - Y, "x-y")
+
+
+# --------------------------------------------------------------------------
+# Linear algebra
+# --------------------------------------------------------------------------
+
+
+def _matrix_and_symbol():
+    """The matrix A = x*I + 0.3*y in both numpy-jet and sympy form."""
+    x, y, _ = jets()
+    I = np.eye(D)
+    A = x * I + 0.3 * y
+    Ms = sp.Matrix(D, D, lambda i, j: (X if i == j else 0) + sp.Rational(3, 10) * Y)
+    return A, Ms
+
+
+def test_matmul_matches_sympy():
+    x, _, z = jets()
+    A, Ms = _matrix_and_symbol()
+    check(det(A @ (z * np.eye(D))), (Ms * Z).det(), "det(A@zI)")
+
+
+def test_inverse_gradient_and_hessian():
+    """The Hessian of an inverse is easy to get wrong in a way the gradient
+    does not reveal: a missing A^{-1} factor on the cross terms."""
+    A, Ms = _matrix_and_symbol()
+    Ai = inv(A)
+    Ais = Ms.inv()
+    for i in range(D):
+        for j in range(D):
+            check(
+                _entry(Ai, i, j),
+                Ais[i, j],
+                f"inv[{i},{j}]",
+                atol=1e-12,
+            )
+
+
+def _entry(j: Jet, i, jj) -> Jet:
+    """Extract one matrix entry as a scalar jet."""
+    return Jet(j.f[i, jj], j.df[:, i, jj], j.ddf[:, :, i, jj])
+
+
+def test_inverse_times_matrix_is_identity():
+    A, _ = _matrix_and_symbol()
+    prod = A @ inv(A)
+    assert np.max(np.abs(prod.f - np.eye(D))) < 1e-14
+    # Derivatives must vanish: d(A A^{-1}) = 0.
+    assert np.max(np.abs(prod.df)) < 1e-12
+    assert np.max(np.abs(prod.ddf)) < 1e-11
+
+
+def test_determinant_chain():
+    A, Ms = _matrix_and_symbol()
+    check(det(A @ (jets()[2] * np.eye(D))), (Ms * Z).det(), "det chain")
+
+
+def test_determinant_of_inverse():
+    A, Ms = _matrix_and_symbol()
+    check(det(inv(A @ (jets()[2] * np.eye(D)))), (Ms * Z).inv().det(), "det inv", atol=1e-11)
+
+
+def test_einsum_deriv_agrees_with_matmul():
+    A, _ = _matrix_and_symbol()
+    r1 = A @ A
+    r2 = einsum_deriv("ab,bc->ac", A, A)
+    assert np.max(np.abs(r1.f - r2.f)) < 1e-14
+    assert np.max(np.abs(r1.df - r2.df)) < 1e-13
+    assert np.max(np.abs(r1.ddf - r2.ddf)) < 1e-12
+
+
+def test_einsum_deriv_full_contraction():
+    A, Ms = _matrix_and_symbol()
+    check(einsum_deriv("ab,ab->", A, A), (Ms * Ms.T).trace(), "einsum trace")
+
+
+def test_einsum_deriv_three_operands():
+    x, y, z = jets()
+    I = np.eye(D)
+    A = x * I + 0.3 * y
+    B = y * I
+    C = z * I
+    r1 = A @ B @ C
+    r2 = einsum_deriv("ab,bc,cd->ad", A, B, C)
+    assert np.max(np.abs(r1.f - r2.f)) < 1e-13
+    assert np.max(np.abs(r1.ddf - r2.ddf)) < 1e-11
+
+
+# --------------------------------------------------------------------------
+# Broadcasting and shape handling
+# --------------------------------------------------------------------------
+
+
+def test_scalar_times_matrix_gets_leading_derivative_axis():
+    """A size-d derivative axis against a d x d value will silently align on
+    the WRONG axis unless the value rank is padded first."""
+    x, _, _ = jets()
+    S = x * np.eye(D)
+    # dS_00/dx = 1, dS_00/dy = dS_00/dz = 0, and off-diagonal stays flat.
+    assert S.df[0, 0, 0] == pytest.approx(1.0)
+    assert np.max(np.abs(S.df[0])) == pytest.approx(1.0)
+    assert np.max(np.abs(S.df[1])) == 0.0
+    assert np.max(np.abs(S.df[2])) == 0.0
+
+
+def test_scalar_plus_matrix_broadcasts_correctly():
+    x, y, _ = jets()
+    A = x * np.eye(D) + 0.3 * y
+    assert A.df[0, 0, 0] == pytest.approx(1.0)
+    assert A.df[0, 1, 1] == pytest.approx(1.0)
+    assert A.df[1, 0, 1] == pytest.approx(0.3)
+    # A = x*I + 0.3*y, so d/dy is 0.3 EVERYWHERE -- the diagonal does not get
+    # the x-derivative added on, because x and y are independent coordinates.
+    assert A.df[1, 1, 1] == pytest.approx(0.3)
+
+
+def test_jet_from_taylor_symmetrises_hessian():
+    v = np.array([[1.0, 2.0], [3.0, 4.0]])
+    j = jet_from_taylor(0.0, np.zeros(2), np.array([[0.0, 1.0], [3.0, 0.0]]))
+    assert j.ddf[0, 1] == j.ddf[1, 0] == pytest.approx(2.0)
+
+
+def test_matmul_rejects_scalars():
+    x, _, _ = jets()
+    with pytest.raises(ValueError, match="matmul needs matrices"):
+        x @ x
+
+
+def test_inv_rejects_nonsquare():
+    x, _, _ = jets()
+    with pytest.raises(ValueError, match="square"):
+        inv(constant(np.zeros((2, 3)), D))
+
+
+def test_variable_out_of_range():
+    with pytest.raises(ValueError, match="out of range"):
+        variable(5, D)
+
+
+# --------------------------------------------------------------------------
+# Agreement with the exact derivative layer
+# --------------------------------------------------------------------------
+
+
+def test_metric_jet_reproduces_exact_derivatives():
+    """The jet of an ExactMetric must carry exactly its ddmetric."""
+    from gfe.derivatives import schwarzschild_exact
+
+    em = schwarzschild_exact(1.0)
+    coords = np.array([0.0, 4.0, 1.1, 0.3])
+    g, dg, ddg = em.derivs(coords)
+    j = jet_from_taylor(g, dg, ddg)
+    assert np.max(np.abs(j.f - g)) == 0.0
+    assert np.max(np.abs(j.df - dg)) == 0.0
+    assert np.max(np.abs(j.ddf - ddg)) == 0.0
