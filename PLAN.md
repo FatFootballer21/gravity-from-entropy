@@ -56,21 +56,26 @@ Result: Schwarzschild Ricci is now flat to **5e-17** (was 1e-8 by FD), and
 returns exactly zero; on flat space with `G_(0) = exp(−r²)`, `D_{μν}` matches
 `(□g_{μν} − ∇_μ∇_ν)G_(0)` to 7e-8. Both are tests now.
 
-### 1.1b Differentiate the constraint, not a closed form
+### 1.1b Differentiate the constraint, not a closed form — **in progress**
 
-**The remaining gap.** `second_derivs_of_gfield` still differences the *G-field*,
-because `G` is defined implicitly by Eq. (60) and so has no closed form to
-differentiate. The metric path is exact, so the gain is real (one differencing
-instead of a chain), but it is not the full 15 digits.
+**Chosen route: symbolically generated third derivatives (option C).**
 
-Closing it means differentiating Θ = I + αM̃g̃⁻¹ − βR̃g̃⁻¹ itself and solving for
-∂Θ, ∂∂Θ — i.e. a linear solve for the derivatives rather than a finite
-difference. That is a well-defined problem but a genuinely new piece of code.
+**Done:**
+- `scripts/gen_background_derivs.py` derives `∂³g` symbolically per background
+  and freezes it into `gfe/backgrounds_derivs.py` (no sympy at runtime).
+- `ExactMetric.third_derivs()`; raises rather than returning zeros if absent.
+- `gfe/jet.py` grows `curvature_jet()`, which carries **Γ and ∂Γ as jets**, so
+  `∂²Γ` is exact with no step size. Verified against finite differences at the
+  FD floor (~1e-9) on Schwarzschild and both FRW backgrounds.
+- A drift test fails if the committed table stops matching its generator.
 
-**Pass condition:** on Schwarzschild with a G-field that varies (because α ≠ 0),
-`D_{μν}` from the constraint route agrees with the Richardson-differenced route to
-their common accuracy, and the differenced route's step-dependence disappears.
-**Estimate:** 1–2 sessions.
+**Remaining:** build `∂Θ` / `∂∂Θ` from these curvature jets and feed them into
+`D_tensor_terms` in place of `second_derivs_of_gfield`.
+
+**Pass condition:** on a background where the G-field varies (α ≠ 0), `D_{μν}`
+computed from the constraint route agrees with the Richardson-differenced route
+to their common accuracy, and the differenced route's step-dependence disappears.
+**Estimate:** ~1 session for the remaining wiring.
 
 ---
 
