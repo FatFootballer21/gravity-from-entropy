@@ -60,12 +60,27 @@ python3 -m pytest -q
 
 ## Key references
 
+The full GfE corpus, read and catalogued. See `docs/literature.md` for what each
+one means for this project.
+
+### Bianconi — the theory
+
 | Ref | arXiv | Role |
 |---|---|---|
-| Bianconi, *Gravity from entropy*, PRD (2025) | 2408.14391 | the theory; Eqs. (40)-(68) are what we implement |
-| Bianconi, *QRE of the Schwarzschild black-hole and the area law* | 2501.09491 | gate B, Eqs. (34)-(43) |
-| Bianconi, *Thermodynamics of the GfE theory* | 2510.22545 | gate C, FRW + first law |
+| *Quantum entropy couples matter with geometry* (2024) | 2404.08556 | discrete/cell-complex precursor |
+| *Gravity from entropy*, PRD (2025) | 2408.14391 | **the theory**; Eqs. (40)-(68) are what we implement |
+| *QRE of the Schwarzschild black-hole and the area law* (2025) | 2501.09491 | gate B, Eqs. (34)-(43) |
+| *Beyond holography: entropic quantum gravity foundations of image processing* (2025) | 2503.14048 | Perona-Malik = gradient flow of GfE |
+| *Thermodynamics of the GfE theory* (2025) | 2510.22545 | gate C, FRW + first law |
+| *Λ-Gravity from Entropy* (2026) | 2610.34496 | ΛGfE: Weyl stationarity, trace-free gravity |
 
-Critique literature (out of scope but read before trusting results):
-2607.18518 (tachyonic spin-2), 2609.03082 (FLRW hyperbolicity),
-2610.19106 (generalized entropies).
+### Independent groups
+
+| Ref | arXiv | Role |
+|---|---|---|
+| Thattarampilly, Zheng — *Inflation from entropy* (2025) | 2509.23987 | **gate C reference**: modified Friedmann + slow roll |
+| Thattarampilly, Zheng, Kakkat — *Spherically symmetric BH in GfE* (2026) | 2602.13694 | r^-4 corrections, evaporation |
+| Pereira — *Vacuum GfE: Stability, Spectra, Exact Waves* (2026) | 2607.18518 | tachyonic spin-2, a R + b R_mn R^mn |
+| Pereira — *GW and Matter Constraints in GfE* (2026) | 2609.03082 | FLRW hyperbolicity obstruction |
+| Pereira, Thattarampilly, Kakkat — *Scalar Black-Holes in GfE* (2026) | 2611.09737 | no scalar hair |
+| Gohar — *Gravity from generalized entropy* (2026) | 2610.19106 | Tsallis/Renyi/Sharma-Mittal; ghost-free branches |

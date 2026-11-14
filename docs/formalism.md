@@ -12,6 +12,15 @@ before solver code is written.
   black-hole and the area law*, arXiv:2501.09491v3.
 - **[P3]** G. Bianconi, *Thermodynamics of the Gravity from Entropy theory*,
   arXiv:2510.22545v5.
+- **[P4]** U. Thattarampilly, Y. Zheng, *Inflation from entropy*,
+  Eur. Phys. J. C 85, 1433 (2025), arXiv:2509.23987v3.  **Primary gate C target.**
+- **[P5]** G. Bianconi, *$\Lambda$-Gravity from Entropy*, arXiv:2610.34496v1.
+  Out of v1 scope, but see `docs/literature.md` §A6.
+- **[P6]** D. S. Pereira, *Vacuum Gravity from Entropy: Stability, Spectra, and
+  Exact Waves*, arXiv:2607.18518v1. Independent confirmation of the $3\beta R$
+  coefficient, via $A = 3\beta/\ell_P^4$.
+
+Full annotated bibliography: `docs/literature.md` (all twelve papers).
 
 Conventions: signature $(-,+,\dots,+)$, torsion-free Levi-Civita connection,
 units $\hbar = c = 1$, $d$ = spacetime dimension. Signature is **as stated in
@@ -286,6 +295,18 @@ re-enters $D_{\mu\nu}$; it is numerically the most delicate piece.
 | $\xi$ | non-minimal coupling | possibly $(d-2)/(4(d-1))$ |
 | $R_G$ coefficient | must reproduce EH | $3\beta R$ at leading order (P1.45) |
 
+**Three normalisation conventions in the literature, not yet reconciled:**
+
+| Source | Symbol | Significance |
+|---|---|---|
+| [P1] Eq. 45 / [P6] Eq. 212 | $\beta$, with $3\beta R$ and $A=3\beta/\ell_P^4$ | the theory's own |
+| [P2] | $\beta_G$, entering $x = \beta_G R_s/r^3$ | black-hole sector |
+| [P4] | $\beta = 1/2$ used for the Friedmann analysis | inflation sector |
+
+[P6] independently confirms $A = 3\beta/\ell_P^4$, so the **coefficient** of $R$
+is solid. What remains unresolved is the map $\beta \leftrightarrow G_N$, which is
+what an absolute numerical prediction would need.
+
 Two independent normalisations must be consistent:
 1. $3\beta R$ from Eq. 45,
 2. $\beta S_G$ in Eq. 61 with $L_G = R_G - 2\Lambda_G$.
@@ -378,8 +399,10 @@ solutions approximate Friedmann cosmologies.
 
 ## 9. Numerical strategy
 
-- **Matrices are Hermitian.** Use `scipy.linalg.eigh`, take $\ln$ of eigenvalues,
-  never `logm` on a general matrix.
+- **Matrices need not be symmetric.** Use `scipy.linalg.eigvals` for the general
+  case; `eigh` only when a Hermitian structure has actually been established.
+  `gfe.forms.eigenvalues` warns (or raises in strict mode) if the spectrum is not
+  real, since GfE requires reality, not symmetry.
 - **Sizes at $d=4$:** $n=0 \to 1\times1$, $n=1 \to 4\times4$, $n=2 \to 6\times6$.
   Total 11. Trivially small — the cost is the grid, not the linear algebra.
 - **Positivity guard:** clip eigenvalues below a tolerance, emit a warning naming
