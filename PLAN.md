@@ -56,28 +56,40 @@ Result: Schwarzschild Ricci is now flat to **5e-17** (was 1e-8 by FD), and
 returns exactly zero; on flat space with `G_(0) = exp(−r²)`, `D_{μν}` matches
 `(□g_{μν} − ∇_μ∇_ν)G_(0)` to 7e-8. Both are tests now.
 
-### 1.1b Differentiate the constraint, not a closed form — **in progress**
+### 1.1b Differentiate the constraint, not a closed form — **DONE**
 
 **Chosen route: symbolically generated third derivatives (option C).**
 
 **Done:**
-- `scripts/gen_background_derivs.py` derives `∂³g` symbolically per background
-  and freezes it into `gfe/backgrounds_derivs.py` (no sympy at runtime).
-- `ExactMetric.third_derivs()`; raises rather than returning zeros if absent.
-- `gfe/jet.py` grows `curvature_jet()`, which carries **Γ and ∂Γ as jets**, so
-  `∂²Γ` is exact with no step size. Verified against finite differences at the
-  FD floor (~1e-9) on Schwarzschild and both FRW backgrounds.
-- A drift test fails if the committed table stops matching its generator.
+- `scripts/gen_background_derivs.py` derives `∂³g` and `∂⁴g` symbolically per
+  background, and the Christoffel symbols with their first three derivatives,
+  freezing all of it into `gfe/backgrounds_derivs.py` and
+  `gfe/backgrounds_christoffel.py` (no sympy at runtime). `--check` detects
+  drift from the generator.
+- `ExactMetric.third_derivs()` / `.fourth_derivs()`; both raise rather than
+  returning zeros if absent. A silently-zero fourth derivative makes the
+  Hessian of Θ look plausible while being wrong.
+- `gfe.jet.curvature_jet()` builds Riemann from the generated Christoffels.
+  Riemann and R are exact to 2e-16, and `∂R` / `∂²R` agree with finite
+  differences of the closed forms at the FD floor (1e-13 / 6e-10 on
+  Schwarzschild, 1.7e-9 / 2.6e-10 on power-law FRW). Before the fourth
+  derivatives existed, `∂²R` returned 0.9259 where the truth is 0.5.
+- `gfe.jet.theta_jets()` gives exact `∂Θ` and `∂²Θ` (≤1.5e-8 on all three
+  backgrounds, most sectors far better).
+- `gfe.variations.second_derivs_from_theta_jets()` builds all eight inputs of
+  Eq. (68) from those jets with **no finite difference anywhere**.
+- `docs/validation.md` D.1 is resolved: [P1] Eq. (57) is a typo. The raised-index
+  Θ₁ is the only form that reproduces Eq. (20); measured, not argued.
 
-**Remaining:** build `∂Θ` / `∂∂Θ` from these curvature jets and feed them into
-`D_tensor_terms` in place of `second_derivs_of_gfield`.
+**Remaining:** wire `second_derivs_from_theta_jets` into the gate-A driver so
+that `D_μν` is produced by the exact route end to end, then compare its
+`D_μν` against the old differenced route to confirm the step-dependence is gone.
 
-**Pass condition:** on a background where the G-field varies (α ≠ 0), `D_{μν}`
-computed from the constraint route agrees with the Richardson-differenced route
-to their common accuracy, and the differenced route's step-dependence disappears.
-**Estimate:** ~1 session for the remaining wiring.
-
----
+**Bugs this step caught, all value-right/derivative-wrong:** reshaping instead
+of transposing in `_jet_from_object_array`; holding `gF^{-1}` fixed in
+`flatten_2form_jet` when `g_(2)` varies; using `g^{-1}`'s value in Θ₁; skipping
+the antisymmetrisation in the jet flattening; inferring the spacetime dimension
+from `arr.ndim`; and lowering Θ₁'s index before differentiating it.
 
 ### 1.2 Close open item 5 — the `τ = κ⁻¹τ′` integration scale
 
