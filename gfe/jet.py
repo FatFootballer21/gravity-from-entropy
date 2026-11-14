@@ -489,11 +489,10 @@ def curvature_jet(em, coords) -> dict:
 
     Returns a dict of jets:
         "g", "g_inv" : metric and its inverse
-        "riemann"    : R_{rho sigma mu nu} (ALL LOWER indices), as an object
-                       array of scalar jets, matching
-                       gfe.derivatives.riemann_exact. It is not the raised
-                       form: contracting the first and third indices gives
-                       R_{sigma nu} with no metric factor.
+        "riemann"    : R^rho{}_{sigma mu nu}, FIRST index RAISED, matching
+                       gfe.derivatives.riemann_exact exactly. It is NOT the
+                       all-lower tensor; lower it with g before using it where
+                       a covariant Riemann is needed.
         "d"          : dimension
 
     plus ``ricci_tensor_jet``/``ricci_scalar_jet`` accessors built on top.
@@ -588,11 +587,10 @@ def curvature_jet(em, coords) -> dict:
 
 
 def ricci_tensor_jet(curv: dict) -> Jet:
-    """R_{sigma nu} = R^rho_{sigma rho nu} = R_{rho sigma rho nu} as a jet.
+    """R_{sigma nu} = R^rho_{sigma rho nu} as a jet.
 
-    The Riemann stored here has all indices lowered, so the contraction is a
-    plain sum over the first and third indices with no metric factor. This
-    mirrors gfe.derivatives.ricci_exact exactly.
+    The Riemann carries a raised first index, so R_{sigma nu} is the plain sum
+    over rho with no metric factor -- mirroring gfe.derivatives.ricci_exact.
     """
     d = curv["d"]
     out = np.empty((d, d), dtype=object)

@@ -512,7 +512,17 @@ def dchristoffel_exact(em: ExactMetric, coords) -> np.ndarray:
 
 
 def riemann_exact(em: ExactMetric, coords) -> np.ndarray:
-    """R^rho_{sigma mu nu} from exact derivatives."""
+    """R^rho_{sigma mu nu} from exact derivatives: FIRST index RAISED.
+
+    The returned array is NOT the all-lower tensor. This matters and is easy to
+    get wrong: contracting it as though all indices were down gives a number
+    that looks plausible and is meaningless. Lower it explicitly:
+
+        R_lower = np.einsum("ae,ebcd->abcd", g, riemann_exact(em, coords))
+
+    which is then antisymmetric in (a, b) and in (c, d) and satisfies
+    g^{sn} g^{ra} R_{asrn} = R.
+    """
     gamma, dgamma = christoffel_exact(em, coords)
     g = em.metric(coords)
     d = g.shape[0]

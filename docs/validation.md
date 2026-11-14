@@ -158,12 +158,64 @@ Test: `test_raised_index_theta1_is_the_one_that_reproduces_the_closed_form`.
 
 ## Gate A — GR limit
 
-Not started. Target: $L \to 3\beta R$ at leading order (P1.45), and the
-equations reduce to Einstein with $\Lambda=0$. Phase 2.
+Target: $L \to 3\beta R$ at leading order ([P1] Eq. 45), and the equations reduce
+to Einstein with $\Lambda=0$. Quantify the slope on a log-log plot
+(`docs/formalism.md` §8).
 
-`[BLOCKED]` on open item 3 (`docs/formalism.md` §7): the $3\beta$ coefficient
-cannot be numerically verified against $\frac{1}{16\pi G}$ until the
-$\beta \leftrightarrow G_N$ matching is fixed.
+Driver: `gfe/validate/gr_limit.py`. Run: `python3 scripts/run_gate_a.py`.
+
+### Result: **FAILS** on the coefficient, and the reason is isolated
+
+Decompose $\Theta_{(n)} = I_{(n)} - \beta X_{(n)} + O(\beta^2)$. Then
+$L = \beta\sum_n \mathrm{Tr}\,X_{(n)} + O(\beta^2)$, so "3$\beta R$" is exactly
+
+$$\mathrm{Tr}\,X_{(0)} + \mathrm{Tr}\,X_{(1)} + \mathrm{Tr}\,X_{(2)} = 3R.$$
+
+Measured, against the exact-derivative backgrounds:
+
+| background | $R$ | $\mathrm{Tr}X_0/R$ | $\mathrm{Tr}X_1/R$ | Θ₂ block / $R$ | $L$ coeff |
+|---|---|---|---|---|---|
+| FRW $a=t^{2/3}$ | 0.333333 | 1.000000 | 1.000000 | **74.285** | — |
+| FRW $a=t^{1/4}$ | −0.333333 | 1.000000 | 1.000000 | **1.125000** | **3.125** |
+| FRW linear | 1.208087 | 1.000000 | 1.000000 | **35.075** | — |
+
+- **Sectors 0 and 1 are exactly right.** Each contributes $R$ to 1e-10, so
+  [P1] Eq. (58) holds for them and the equation-level statement
+  ($\kappa=\alpha/\beta=8\pi G_N$, hence $\alpha'=1/6$) is unaffected.
+- **Sector 2 is not.** Its bivector-basis trace is not $R$, is **not a multiple
+  of $R$** (9/8 on one background, 74 on another, so no constant can absorb it),
+  and is **nonzero on Ricci-flat Schwarzschild** where $R=0$ and the answer must
+  be zero.
+- $L$ is nonetheless **exactly linear in $\beta$** (log-log slope
+  0.99998 over four decades), with coefficient **3.125 = 25/8** instead of 3.
+
+### Finding A.1 — why sector 2 fails
+
+$\Theta_{(2)}$ is $\beta$-dressed through the **2-form metric** $g_{(2)}$, which
+on a Lorentzian background is genuinely **indefinite**: in the canonical bivector
+basis its diagonal entries are $-0.8165$ on time–space bivectors and $+0.6667$
+on space–space ones. Contracting it gives a *signed* sum in a chart-dependent
+basis, so "$\mathrm{Tr}\,X_{(2)}$" has no invariant meaning, whereas Eq. (45)
+needs it to equal the scalar $R$.
+
+The double contraction $g^{ab}g^{cd}R_{acbd}$ **does** equal $R$ identically (by
+Riemann's symmetries) and reproduces it to machine precision on all three
+backgrounds, vanishing on Schwarzschild. But that is a different object from the
+bivector trace, and only the bivector trace appears in Eq. (42).
+
+This is the same structural issue as **C.1** (Riemann-traced terms are
+Gauss–Bonnet-like), and it matches the ghost literature: [B6] records that the
+spin-2 ghost disappears when curvature enters *only through its scalar trace* —
+which is precisely what sector 2 fails to do here.
+
+**Not a code bug.** Checked three ways: Euclidean signature gives
+$g_{(2)}=\mathbb{1}$ exactly, so the normalisation is right; the block
+reproduces `theta_sectors` to 1e-12; and the failure is invariant under step
+size and chart.
+
+`[OPEN]` Resolving it needs a decision about whether [P1] Eq. (42) intends the
+bivector trace or the fully-contracted scalar in the $n=2$ sector. That is a
+literature question, not a numerical one.
 
 ## Gate C — Friedmann recovery
 
