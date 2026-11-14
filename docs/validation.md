@@ -164,58 +164,69 @@ to Einstein with $\Lambda=0$. Quantify the slope on a log-log plot
 
 Driver: `gfe/validate/gr_limit.py`. Run: `python3 scripts/run_gate_a.py`.
 
-### Result: **FAILS** on the coefficient, and the reason is isolated
+### Result: **PASSES**
 
 Decompose $\Theta_{(n)} = I_{(n)} - \beta X_{(n)} + O(\beta^2)$. Then
 $L = \beta\sum_n \mathrm{Tr}\,X_{(n)} + O(\beta^2)$, so "3$\beta R$" is exactly
 
 $$\mathrm{Tr}\,X_{(0)} + \mathrm{Tr}\,X_{(1)} + \mathrm{Tr}\,X_{(2)} = 3R.$$
 
-Measured, against the exact-derivative backgrounds:
+Measured against the exact-derivative backgrounds:
 
-| background | $R$ | $\mathrm{Tr}X_0/R$ | $\mathrm{Tr}X_1/R$ | Θ₂ block / $R$ | $L$ coeff |
-|---|---|---|---|---|---|
-| FRW $a=t^{2/3}$ | 0.333333 | 1.000000 | 1.000000 | **74.285** | — |
-| FRW $a=t^{1/4}$ | −0.333333 | 1.000000 | 1.000000 | **1.125000** | **3.125** |
-| FRW linear | 1.208087 | 1.000000 | 1.000000 | **35.075** | — |
+| background | $R$ | $\mathrm{Tr}X_0/R$ | $\mathrm{Tr}X_1/R$ | $\Theta_2$ block $/R$ |
+|---|---|---|---|---|
+| FRW $a=t^{2/3}$ | 0.333333 | 1.000000000 | 1.000000000 | 1.000000000 |
+| FRW $a=t^{1/4}$ | −0.333333 | 1.000000000 | 1.000000000 | 1.000000000 |
+| FRW linear | 1.208087 | 1.000000000 | 1.000000000 | 1.000000000 |
 
-- **Sectors 0 and 1 are exactly right.** Each contributes $R$ to 1e-10, so
-  [P1] Eq. (58) holds for them and the equation-level statement
-  ($\kappa=\alpha/\beta=8\pi G_N$, hence $\alpha'=1/6$) is unaffected.
-- **Sector 2 is not.** Its bivector-basis trace is not $R$, is **not a multiple
-  of $R$** (9/8 on one background, 74 on another, so no constant can absorb it),
-  and is **nonzero on Ricci-flat Schwarzschild** where $R=0$ and the answer must
-  be zero.
-- $L$ is nonetheless **exactly linear in $\beta$** (log-log slope
-  0.99998 over four decades), with coefficient **3.125 = 25/8** instead of 3.
+$L = 3\beta R$ to **1e-9** (coefficient `0.999999999`), and $L$ is linear in
+$\beta$ over four decades (log-log slope 0.999988). On Ricci-flat Schwarzschild
+the $\Theta_2$ trace vanishes to 1e-12, as it must when $R = 0$.
 
-### Finding A.1 — why sector 2 fails
+### Finding A.1 — WITHDRAWN (it was a bug here, not a defect in the theory)
 
-$\Theta_{(2)}$ is $\beta$-dressed through the **2-form metric** $g_{(2)}$, which
-on a Lorentzian background is genuinely **indefinite**: in the canonical bivector
-basis its diagonal entries are $-0.8165$ on time–space bivectors and $+0.6667$
-on space–space ones. Contracting it gives a *signed* sum in a chart-dependent
-basis, so "$\mathrm{Tr}\,X_{(2)}$" has no invariant meaning, whereas Eq. (45)
-needs it to equal the scalar $R$.
+An earlier pass measured the sector-2 trace at $74\times R$ on one power-law FRW,
+$9/8 \times R$ on another, and nonzero on Ricci-flat Schwarzschild, and concluded
+that [P1] Eq. (42) and Eq. (45) were mutually inconsistent. **That was wrong.**
 
-The double contraction $g^{ab}g^{cd}R_{acbd}$ **does** equal $R$ identically (by
-Riemann's symmetries) and reproduces it to machine precision on all three
-backgrounds, vanishing on Schwarzschild. But that is a different object from the
-bivector trace, and only the bivector trace appears in Eq. (42).
+Root cause: `default_form_metric` returns the **contravariant** $g_{(2)}$, built
+from $g^{-1}$, and it was being handed to `flatten_2form` as the `gF` factor while
+`G_(2)` itself was covariant. `flatten_2form` forms $G_F (g_F)^{-1}$, so a
+wrong-slot $g_F$ leaves a wrong normalisation. Four call sites were affected:
+`forms.flatten_form`, `matter.theta_sectors`, `variations._theta_blocks_from_g`,
+`variations.vacuum_gfield_blocks`, plus `jet.form_metric_jet` in the jet layer.
 
-This is the same structural issue as **C.1** (Riemann-traced terms are
-Gauss–Bonnet-like), and it matches the ghost literature: [B6] records that the
-spin-2 ghost disappears when curvature enters *only through its scalar trace* —
-which is precisely what sector 2 fails to do here.
+Both papers agree with the theory and against the old conclusion:
 
-**Not a code bug.** Checked three ways: Euclidean signature gives
-$g_{(2)}=\mathbb{1}$ exactly, so the normalisation is right; the block
-reproduces `theta_sectors` to 1e-12; and the failure is invariant under step
-size and chart.
+- [P1] §III justifies $\mathrm{Tr}_F\Theta_{(n)} - \binom{d}{n} = -\beta R$
+  "since the trace of the Ricci tensor as well as the trace of the Riemann tensor
+  are both equal to the Ricci scalar";
+- [B5] (arXiv:2611.09737) App. A gives the normalisation needed to make that
+  concrete: in the diagonal two-form basis the curvature endomorphism has
+  eigenvalues $2K_{ab}$ with $K_{ab} = R_{abab}/(g_{aa}g_{bb})$.
 
-`[OPEN]` Resolving it needs a decision about whether [P1] Eq. (42) intends the
-bivector trace or the fully-contracted scalar in the $n=2$ sector. That is a
-literature question, not a numerical one.
+Measured, $\sum_{a<b} 2R_{abab}/(g_{aa}g_{bb}) = R$ to machine precision on all
+three backgrounds — an identity, and the check that settled the question.
+`tests/test_gate_a.py::test_sector_two_trace_matches_the_eigenvalue_formula_from_arxiv_2611_09737`
+pins it, and `test_sector_two_reproduces_the_scalar_curvature` pins the block
+itself.
+
+**Consequence:** $\kappa = \alpha/\beta = 8\pi G_N$ and hence $\alpha' = 1/6$,
+which was already unaffected, stands. Nothing else in the four discrepancies in
+this file is touched.
+
+### Side findings about [P1], recorded but not acted on
+
+- **Dimension inconsistency.** Line 396 writes $\beta = \beta'\ell_P^2$, while
+  line 556 writes $\alpha = \alpha'\ell_P^4$ and lines 219/396 write
+  $\alpha = \alpha'\ell_P^d$. These cannot all hold for general $d$.
+- **The $2K_{ab}$ normalisation is only stated for a diagonal basis**, in [B5]
+  App. A. It generalises correctly (measured on FRW), but no paper states the
+  general form.
+
+`[OPEN]` The $\beta = 1/(48\pi)$ Planck-unit normalisation was derived earlier
+under open item 3 and should be re-derived against the source text in light of
+the $\ell_P^2$ vs $\ell_P^4$ inconsistency above.
 
 ## Gate C — Friedmann recovery
 

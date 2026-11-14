@@ -468,16 +468,20 @@ def test_sector_two_second_derivative_is_not_trivially_zero():
     """Theta_(2) is g_(2), which VARIES with position, so term5 must not vanish.
 
     Pinned because the opposite is a tempting wrong fix: making term5 zero would
-    also make the constant-G-field test above pass. g_(2) depends on g^{-1}, and
-    g^{-1} is not constant on a curved background.
+    also make the constant-G-field test above pass. g_(2) depends on g, and g is
+    not constant on a curved background.
+
+    The metric here is the COVARIANT one: that is what pairs with a covariant
+    Theta_(2). Building it from g^{-1} instead was the bug behind the withdrawn
+    finding A.1.
     """
-    from gfe.metric import default_form_metric
+    from gfe.metric import covariant_form_metric
 
     em = schwarzschild_exact(1.0)
     pt = np.array([0.0, 4.0, 1.1, 0.3])
     theta = _zero_theta(em, pt)
 
-    g2 = default_form_metric(np.linalg.inv(em.metric(pt)))
+    g2 = covariant_form_metric(em.metric(pt))
     assert np.max(np.abs(theta["2_cov"].f - g2)) < 1e-14
 
     out = second_derivs_from_theta_jets(em, pt, theta)

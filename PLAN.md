@@ -169,54 +169,42 @@ on weak-field Schwarzschild with `G = I` is zero in the scalar/one-form sector t
 **Estimate:** 1 session.
 **Tools:** numpy, matplotlib (log-log plot), pytest.
 
-#### Result — RUN, and it **FAILS** on the coefficient (`gfe/validate/gr_limit.py`, `scripts/run_gate_a.py`)
+#### Result — RUN, and it **PASSES** (`gfe/validate/gr_limit.py`, `scripts/run_gate_a.py`)
 
-Decompose `Θ_(n) = I_(n) − βX_(n)`; then `L = β Σ Tr X_(n)` to leading order, so
-"`3βR`" is exactly `Tr X₀ + Tr X₁ + Tr X₂ = 3R`.
+| background | R | Tr X₀/R | Tr X₁/R | Θ₂/R |
+|---|---|---|---|---|
+| FRW a=t^(2/3) | 0.333333 | 1.000000000 | 1.000000000 | 1.000000000 |
+| FRW a=t^(1/4) | −0.333333 | 1.000000000 | 1.000000000 | 1.000000000 |
+| FRW linear | 1.208087 | 1.000000000 | 1.000000000 | 1.000000000 |
 
-| background | R | Tr X₀/R | Tr X₁/R | Θ₂/R | L coeff |
-|---|---|---|---|---|---|
-| FRW a=t^(2/3) | 0.333333 | 1.000000 | 1.000000 | **74.285** | — |
-| FRW a=t^(1/4) | −0.333333 | 1.000000 | 1.000000 | **1.125000** | **3.125** |
-| FRW linear | 1.208087 | 1.000000 | 1.000000 | **35.075** | — |
+- **Sub-task 1 PASSES.** `L = 3βR` to 1e-9; log-log slope 0.999988 over four
+  decades.
+- **Sub-task 2 PASSES.** `κ = α/β = 8πG_N ⟺ α′ = 1/6`, untouched by any of this.
+- **Sub-task 3** not run: a separate `einstein_residual` check.
 
-- **Sub-task 1 FAILS.** `L` is exactly linear in β (log-log slope 0.999982 over
-  four decades) but the coefficient is **3.125 = 25/8**, not 3.
-- **Sub-task 2 PASSES.** Sectors 0 and 1 each give exactly `R` to 1e-10, so
-  `κ = α/β = 8πG_N ⟺ α′ = 1/6` is untouched.
-- **Sub-task 3** not run: it is a separate `einstein_residual` check.
+**An earlier pass of this gate reported a FAILURE. That was a bug here.** The
+2-form metric was built from `g⁻¹` (contravariant) and passed to `flatten_2form`
+as the `gF` factor while `G₍₂₎` was covariant, leaving a wrong normalisation —
+74× R on one background, 9/8 × R on another, nonzero on Ricci-flat Schwarzschild.
+Recorded then as "finding A.1" and blamed on mutual inconsistency between
+[P1] Eq. (42) and (45). **Withdrawn.**
 
-**Why: finding A.1 (docs/validation.md).** Sector 2 fails. Its bivector-basis
-trace is not `R`, is not a fixed multiple of `R` (9/8 vs 74 vs 35 — nothing can
-absorb it), and is **nonzero on Ricci-flat Schwarzschild** where the answer must
-be 0. Cause: `Θ₂` is dressed through the 2-form metric `g_(2)`, which on a
-Lorentzian background is **indefinite** (diagonal −0.8165 on time–space
-bivectors, +0.6667 on space–space), so the trace is a signed, chart-dependent
-sum. The double contraction `g^{ab}g^{cd}R_{acbd}` *does* equal `R` identically
-and reproduces it to machine precision — but it is a different object from the
-bivector trace that Eq. (42) actually sums.
+Fixed: added `metric.covariant_form_metric(g)` and `jet.covariant_form_metric_jet`
+with explicit docstrings, corrected all four value-level call sites
+(`forms.flatten_form`, `matter.theta_sectors`, `variations._theta_blocks_from_g`,
+`variations.vacuum_gfield_blocks`) plus the jet layer. Both papers agree with the
+theory: [P1] §III states the trace identity explicitly, and [B5] App. A supplies
+the normalisation `2K_ab = 2R_abab/(g_aa g_bb)`, whose sum over pairs is exactly
+`R` — measured to machine precision on all three backgrounds, the check that
+settled it.
 
-This is C.1 made concrete, and matches [B6]: the spin-2 ghost is absent when
-curvature enters only through its **scalar trace**, which is exactly what sector
-2 does not do.
-
-**Not a code bug** — checked three ways: Euclidean signature gives `g_(2) = 1`
-exactly (normalisation right), the block matches `theta_sectors` to 1e-12, and
-the failure is invariant under step size and chart. 12 tests in
-`tests/test_gate_a.py` pin both the failure and the correct parts around it, so a
-future "fix" cannot quietly pass the wrong thing.
-
-**Also fixed while running this gate:** `riemann_exact` returns
+**Also corrected while running this gate:** `riemann_exact` returns
 `R^ρ_{σμν}` with the **first index RAISED**, not all-lower as the `curvature_jet`
-docstring (written last session) claimed. Treating it as all-lower gives
-plausible-looking nonsense — that is where the first, spurious 74x number came
-from. Both docstrings now state the convention explicitly.
+docstring claimed. Both docstrings now say so.
 
-**Blocked on:** a literature decision about whether [P1] Eq. (42) intends the
-bivector trace or a fully-contracted scalar in the `n=2` sector. That is a
-reading question, not a numerical one.
-
----
+`[OPEN]` [P1] is dimensionally inconsistent: `β = β′ℓ_P²` at line 396 but
+`α = α′ℓ_P⁴` at line 556 vs `α′ℓ_P^d` at lines 219/396. The `β = 1/(48π)`
+Planck-unit normalisation should be re-derived against the source.
 
 ### 2.2 Gate B — Schwarzschild area law (`gfe/validate/area_law.py`)
 

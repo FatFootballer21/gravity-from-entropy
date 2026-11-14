@@ -723,7 +723,9 @@ def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict
     """
     d = curv["d"]
     gij = curv["g_inv"]
-    g2j = form_metric_jet(gij)
+    # COVARIANT 2-form metric jet: it pairs with the covariant Th2_cov below,
+    # exactly as gfe.matter.theta_sectors does at the value level.
+    g2j = covariant_form_metric_jet(curv["g"])
 
     Th0 = (constant(1.0, d) - beta * ricci_scalar_jet(curv)) + alpha * matter_jets[0]
     eye = _jet_matrix(np.eye(d), d)
@@ -824,6 +826,28 @@ def flatten_2form_jet(g2_cov: Jet, G2_cov_jet: Jet) -> Jet:
         return _jet_from_object_array(entries)
 
     return flatten(G2_cov_jet) @ inv(flatten(g2_cov))
+
+
+def covariant_form_metric_jet(g_jet: Jet) -> Jet:
+    """Covariant [g_(2)]_{mu nu rho sigma} as a jet, from the metric jet.
+
+    (1/2)(g_{mu rho} g_{nu sigma} - g_{mu sigma} g_{nu rho}), matching
+    ``gfe.metric.covariant_form_metric``. ``form_metric_jet`` is the
+    contravariant counterpart built from the inverse metric; the two are not
+    equal and neither is the other's inverse, so using the wrong one leaves a
+    wrong normalisation in Theta_(2).
+    """
+    d = g_jet.d
+    entries = np.empty((d, d, d, d), dtype=object)
+    for mu in range(d):
+        for nu in range(d):
+            for rho in range(d):
+                for sig in range(d):
+                    entries[mu, nu, rho, sig] = 0.5 * (
+                        _entry(g_jet, mu, rho) * _entry(g_jet, nu, sig)
+                        - _entry(g_jet, mu, sig) * _entry(g_jet, nu, rho)
+                    )
+    return _jet_from_object_array(entries)
 
 
 def form_metric_jet(g_inv_jet: Jet) -> Jet:

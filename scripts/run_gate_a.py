@@ -39,8 +39,8 @@ def main() -> int:
     print(f"sector 2 gives R           : {result['sector_2_agrees_with_R']}")
     print(f"L linear in beta           : {result['linear_in_beta']}"
           f"  (slope {result['slope']['slope']:.6f})")
-    print(f"L coefficient              : {result['lagrangian_coefficient']:.6f}"
-          f"  (target 3.0)")
+    print(f"L = 3 beta R               : {result['lagrangian_coefficient']:.9f}"
+          f" x (target 1.0)")
 
     print()
     print(f"PASSED: {result['passed']}")

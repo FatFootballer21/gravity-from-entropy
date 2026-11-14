@@ -320,7 +320,7 @@ def theta_sectors(
     -------
     dict with keys 0, 1, 2, each a matrix suitable for gfe.forms.eigenvalues.
     """
-    from .metric import default_form_metric
+    from .metric import covariant_form_metric
 
     g = np.asarray(g, dtype=float)
     g_inv = np.asarray(g_inv, dtype=float)
@@ -358,7 +358,8 @@ def theta_sectors(
     Th1 = A1 + alpha * (_real_block(matter[1], "1") @ g_inv)
 
     # Sector 2 -- Eq. (18): I_(2) - beta R_(2) g_(2)^{-1}
-    g2 = default_form_metric(g_inv)
+    # COVARIANT 2-form metric: it pairs with the covariant Th2_cov below.
+    g2 = covariant_form_metric(g)
     R2 = np.asarray(curvature[2], dtype=float)
     Th2_cov = g2 - beta * R2
     # Flatten the covariant 2-form metric and the Theta block, then form

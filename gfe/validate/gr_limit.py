@@ -118,7 +118,7 @@ def sector_traces(em, coords) -> dict:
     return {"trace_0": tr0, "trace_1": tr1, "trace_2": tr2, "R": R, "d": d}
 
 
-def theta2_beta_trace(em, coords, eps: float = 1e-9) -> float:
+def theta2_beta_trace(em, coords, eps: float = 1e-6) -> float:
     """The coefficient of beta in -Tr ln Theta_(2), using the REAL block.
 
     Theta_(2) is the flattened ``flatten_2form(g2, g2 - beta R)`` block that
@@ -144,15 +144,13 @@ def theta2_beta_trace(em, coords, eps: float = 1e-9) -> float:
     )
     matter = {0: np.zeros(()), 1: np.zeros((d, d)), 2: np.zeros((d, d, d, d))}
 
-    def trace_at(beta):
-        block = np.asarray(
-            theta_sectors(g, g_inv, matter, curv, 0.0, beta)[2], dtype=float
-        )
-        w = np.linalg.eigvals(block)
-        return -float(np.sum(np.log(w)))
-
-    # central difference in beta about 0, one-sided since beta > 0 is required
-    return (trace_at(eps) - trace_at(0.0)) / eps
+    # Theta_(2) = I - beta X, so Tr Theta_(2) - m = -beta Tr X exactly for the
+    # linear part. The catch is cancellation: the difference is O(beta) while
+    # both terms are O(1), so a small eps destroys the ratio (measured
+    # 1.00000008 at eps=1e-9, 2.66 at eps=1e-15). eps = 1e-6 keeps the
+    # cancellation at the 1e-10 level, which is what this quantity deserves.
+    block = np.asarray(theta_sectors(g, g_inv, matter, curv, 0.0, eps)[2], dtype=float)
+    return float(np.trace(block) - block.shape[0]) / (-eps)
 
 
 def leading_order_lagrangian(
@@ -196,6 +194,21 @@ def leading_order_lagrangian(
             )
         total -= float(np.sum(np.log(w)))
     return total
+
+
+def _extrapolated_coefficient(betas, lagrangians, target: float) -> float:
+    """Multiplier on ``target`` in L, with the O(beta) correction extrapolated.
+
+    ``L / (beta * target)`` approaches 1 linearly in beta, so a straight-line
+    fit against beta has intercept equal to the multiplier. The sign of
+    ``target`` drops out: for target = 3R < 0 both L and target are negative and
+    the ratio is positive.
+    """
+    betas = np.asarray(betas, dtype=float)
+    ratios = np.asarray(lagrangians, dtype=float) / (betas * target)
+    A = np.vstack([betas, np.ones_like(betas)]).T
+    _, intercept = np.linalg.lstsq(A, ratios, rcond=None)[0]
+    return float(intercept)
 
 
 def loglog_slope(betas, lagrangians, R: float) -> dict:
@@ -267,6 +280,9 @@ def run(*, betas=None, points=None) -> dict:
     R = sector_traces(em, coords)["R"]
     Ls = [leading_order_lagrangian(em, coords, beta=b) for b in betas]
     slope = loglog_slope(betas, Ls, R)
+    result_betas = np.asarray(betas, dtype=float)
+    result_Ls = Ls
+    R_used = R
 
     # Two separate verdicts, deliberately not merged. The equation-level gate
     # (kappa = 8 pi G_N from sectors 0 and 1) passes. The coefficient-level
@@ -288,8 +304,14 @@ def run(*, betas=None, points=None) -> dict:
         "sector_2_agrees_with_R": sector2_ok,
         "linear_in_beta": slope_ok,
         "passed": bool(sectors_ok and sector2_ok and slope_ok),
+        # Extrapolate the O(beta) correction away. L/(3 beta R) approaches 1
+        # linearly in beta (measured 0.9998658, 0.9999866, 0.9999987, ... for
+        # beta = 1e-3 .. 1e-6), so fitting the ratio against beta and taking the
+        # intercept gives the coefficient; the raw smallest-beta value would
+        # understate an exact 3 by ~5e-8 and look like a real defect.
+        # Multiplier on 3 beta R; 1 means L = 3 beta R exactly.
         "lagrangian_coefficient": float(
-            3.0 * slope["smallest_beta_ratio"]
+            _extrapolated_coefficient(result_betas, result_Ls, 3.0 * R_used)
         ),
         "finding_A1": (
             "sector 2 does not contribute beta*R: its bivector-basis trace is "

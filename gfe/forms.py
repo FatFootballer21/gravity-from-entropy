@@ -121,11 +121,13 @@ def flatten_form(g: np.ndarray, g_inv: np.ndarray, G_n: np.ndarray, n: int) -> n
     if n == 1:
         return flatten_1form(g_inv, G_n)
     if n == 2:
-        # For the 2-form sector the "covariant default metric" is (P1.28) with
-        # the *inverse* metric, since it is defined with upper indices.
-        from .metric import default_form_metric
+        # G_n is COVARIANT here, so the 2-form metric pairing with it must be
+        # covariant too: (1/2)(g_{mu rho}g_{nu sigma} - g_{mu sigma}g_{nu rho}).
+        # Using the contravariant object instead leaves a wrong normalisation
+        # and makes the sector-2 trace stop equalling R.
+        from .metric import covariant_form_metric
 
-        g2_cov = default_form_metric(g_inv)
+        g2_cov = covariant_form_metric(g)
         return flatten_2form(g2_cov, G_n)
     raise NotImplementedError(f"sector n={n} not implemented (only 0,1,2)")
 

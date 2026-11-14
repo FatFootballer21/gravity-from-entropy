@@ -17,6 +17,7 @@ __all__ = [
     "ricci_tensor",
     "ricci_scalar",
     "default_form_metric",
+    "covariant_form_metric",
     "form_metric_n",
 ]
 
@@ -67,6 +68,30 @@ def default_form_metric(g_inv: np.ndarray) -> np.ndarray:
                 np.outer(g_inv[mu], g_inv[nu]) - np.outer(g_inv[nu], g_inv[mu])
             )
     return out
+
+
+def covariant_form_metric(g: np.ndarray) -> np.ndarray:
+    """[g_(2)]_{mu nu rho sigma} = (1/2)(g_{mu rho} g_{nu sigma} - g_{mu sigma} g_{nu rho}).
+
+    This is the COVARIANT 2-form metric, built from g, and it is the one that
+    pairs with a covariant G_(2) in ``flatten_2form``. ``default_form_metric``
+    is the contravariant object built from g^{-1}; the two are NOT the same
+    matrix and neither is the other's inverse.
+
+    Why this exists
+    ---------------
+    ``flatten_2form`` forms GF @ inv(gF) from covariant inputs. Passing the
+    contravariant metric as gF leaves a wrong normalisation, and the resulting
+    sector-2 trace is not R -- measured 9/8 * R on one power-law FRW and 74 * R
+    on another, and nonzero on Ricci-flat Schwarzschild where it must vanish.
+    That looked exactly like a failure of the theory (see docs/validation.md,
+    finding A.1, now withdrawn) but was this slot confusion.
+
+    Check that pins it: for covariant inputs the flattened trace of the Riemann
+    tensor is exactly R, matching the eigenvalues 2K_ab with
+    K_ab = R_abab/(g_aa g_bb) given in arXiv:2611.09737 (App. A).
+    """
+    return default_form_metric(np.asarray(g, dtype=float))
 
 
 def form_metric_n(g: np.ndarray, n: int) -> np.ndarray:

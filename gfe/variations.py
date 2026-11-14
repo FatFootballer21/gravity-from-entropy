@@ -139,13 +139,13 @@ def dressed_metric(G_blocks: dict, g: np.ndarray, g_inv: np.ndarray) -> dict:
     G_(n)^{-1} is what ``gfield_constraint`` returns, so the dressed metric in
     sector n is Theta_(n) g_(n).
     """
-    from .metric import default_form_metric
+    from .metric import covariant_form_metric
 
     d = np.asarray(g).shape[0]
     out = {}
     out[0] = G_blocks[0]
     out[1] = np.asarray(G_blocks[1], dtype=float) @ np.asarray(g, dtype=float)
-    g2 = default_form_metric(g_inv)
+    g2 = covariant_form_metric(g)
     from .forms import flatten_2form
 
     # Sector 2: Theta_(2) is already flattened; multiply into g_(2)'s flattening.
@@ -159,14 +159,14 @@ def vacuum_gfield_blocks(g_inv: np.ndarray, curvature: dict, beta: float) -> dic
 
     The matter-free constraint, useful as a starting guess and for gate A.
     """
-    from .metric import default_form_metric
+    from .metric import covariant_form_metric
     from .forms import flatten_2form
 
     d = np.asarray(g_inv).shape[0]
     out = {}
     out[0] = np.array([[1.0 - beta * float(np.asarray(curvature[0]).reshape(()))]])
     out[1] = np.eye(d) - beta * (np.asarray(curvature[1], dtype=float) @ np.asarray(g_inv, dtype=float))
-    g2 = default_form_metric(g_inv)
+    g2 = covariant_form_metric(g)
     R2 = np.asarray(curvature[2], dtype=float)
     out[2] = flatten_2form(g2, g2 - beta * R2)
     return out
