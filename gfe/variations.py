@@ -660,3 +660,918 @@ def check_gr_limit(
         "alpha_implied": alpha_prime_needed * l_P**4,
         "note": "alpha' = 1/6 gives kappa = 8 pi G_N at beta = lP^4/(48 pi G_N)",
     }
+
+
+# --------------------------------------------------------------------------
+# Exact second derivatives of the G-field (PLAN.md 1.1b)
+# --------------------------------------------------------------------------
+
+
+def _add_scaled(acc, term, weight):
+    """acc + weight*term, tolerating an unfilled placeholder of 0.
+
+    The accumulation grids start as numpy zeros, so the first term must REPLACE
+    the placeholder rather than be added to it; adding is correct for every
+    later term.
+    """
+    if not hasattr(acc, "f"):
+        return weight * term
+    return acc + weight * term
+
+
+def _jet_matrix_values(m):
+    """Collapse an object grid of scalar jets to a plain float matrix."""
+    d = m.shape[0]
+    out = np.zeros((d, d))
+    for i in range(d):
+        for j in range(d):
+            entry = m[i, j]
+            out[i, j] = float(entry.f) if hasattr(entry, "f") else float(entry)
+    return out
+
+
+def _matrix_jet_from_jets(arr):
+    """Assemble a matrix jet from a (d,d) object array of SCALAR jets."""
+    from .jet import Jet, _jet_from_object_array
+
+    d = arr.shape[0]
+    lifted = np.empty(arr.shape, dtype=object)
+    for idx in np.ndindex(arr.shape):
+        v = arr[idx]
+        lifted[idx] = v if isinstance(v, Jet) else Jet(
+            np.array(float(v)), np.zeros(d), np.zeros((d, d))
+        )
+    return _jet_from_object_array(lifted)
+
+
+def _ja(arr):
+    """Assemble a jet from an object array of scalar jets."""
+    from .jet import _jet_from_object_array
+    return _jet_from_object_array(arr)
+
+
+def _entry(j, i, k):
+    from .jet import _entry as _e
+    return _e(j, i, k)
+
+
+def _entry4(j, a, b, c, e):
+    from .jet import _entry4 as _e4
+    return _e4(j, a, b, c, e)
+
+
+def _entry3(j, a, b, c):
+    """Extract entry [a,b,c] of a rank-3 tensor jet as a scalar jet."""
+    from .jet import Jet
+    return Jet(j.f[a, b, c], j.df[:, a, b, c], j.ddf[:, :, a, b, c])
+
+
+def _cov_deriv_mixed_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
+    """(nabla_direction A) for a (1,1) matrix jet: one upper, one lower index.
+
+    (nabla_d A)^mu{}_nu = d_d A^mu{}_nu + Gamma^mu_{d t} A^t{}_nu
+                                          - Gamma^t_{d nu} A^mu{}_t
+
+    Differentiating the (1,1) tensor DIRECTLY is what makes Theta_(1)
+    covariant. Lowering the index first and then differentiating is not
+    equivalent: g_{nu rho} varies, so the extra term is real, and for a constant
+    Theta_(1) it produces a nonzero derivative where the answer must be zero.
+    """
+    d = j.d
+    # Build the object array entry by entry. np.asarray on a nested list of
+    # size-d arrays tries to broadcast them into an extra axis, which silently
+    # turns a (d,d) grid into a (d,d,d) one and makes the shape collapse later.
+    out = np.empty((d, d), dtype=object)
+    for mu in range(d):
+        for nu in range(d):
+            acc = _entry(j, mu, nu).df[direction]
+            for t in range(d):
+                acc = acc + _entry3(gamma, mu, direction, t) * _entry(j, t, nu)
+                acc = acc - _entry3(gamma, t, direction, nu) * _entry(j, mu, t)
+            out[mu, nu] = acc
+    return _matrix_jet_from_jets(out)
+
+
+def _cov_deriv_matrix_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
+    """(nabla_direction A) for a matrix jet A with two lower indices.
+
+    (nabla_d A)_{lam mu} = d_d A_{lam mu} - Gamma^t_{d lam} A_{t mu}
+                                            - Gamma^t_{d mu} A_{lam t}
+    """
+    d = j.d
+    # Written explicitly rather than with einsum_deriv because the two
+    # connection contractions carry DIFFERENT index pairs; getting them the same
+    # way round is the standard way this derivative goes subtly wrong.
+    out = []
+    for lam in range(d):
+        row = []
+        for mu in range(d):
+            acc = _entry(j, lam, mu).df[direction]
+            for t in range(d):
+                acc = acc - (
+                    _entry3(gamma, t, direction, lam) * _entry(j, t, mu)
+                    + _entry3(gamma, t, direction, mu) * _entry(j, lam, t)
+                )
+            row.append(acc)
+        out.append(row)
+    return _ja(np.asarray(out, dtype=object))
+
+
+def _cov_deriv_4tensor_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
+    """(nabla_d T) for a 4-tensor jet with all indices lower."""
+    d = j.d
+    out = np.empty((d, d, d, d), dtype=object)
+    for a in range(d):
+        for b in range(d):
+            for c in range(d):
+                for e in range(d):
+                    acc = _entry4(j, a, b, c, e).df[direction]
+                    for t in range(d):
+                        acc = acc - (
+                            _entry3(gamma, t, direction, a) * _entry4(j, t, b, c, e)
+                            + _entry3(gamma, t, direction, b) * _entry4(j, a, t, c, e)
+                            + _entry3(gamma, t, direction, c) * _entry4(j, a, b, t, e)
+                            + _entry3(gamma, t, direction, e) * _entry4(j, a, b, c, t)
+                        )
+                    out[a, b, c, e] = acc
+    return _ja(out)
+
+
+def _raise_last(jet4: Jet, g_inv_jet: Jet) -> Jet:
+    """T^{... sig} = g^{sig tau} T_{... tau}, raising only the final index."""
+    d = jet4.d
+    out = np.empty((d, d, d, d), dtype=object)
+    for a in range(d):
+        for b in range(d):
+            for c in range(d):
+                for sig in range(d):
+                    acc = None
+                    for tau in range(d):
+                        term = _entry4(jet4, a, b, c, tau) * _entry(g_inv_jet, sig, tau)
+                        acc = term if acc is None else acc + term
+                    out[a, b, c, sig] = acc
+    return _ja(out)
+
+
+def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
+    """The eight inputs of [P1] Eq. (68), computed EXACTLY.
+
+    This replaces ``second_derivs_of_gfield``'s finite differencing. The key
+    point of PLAN.md 1.1b: Theta is defined implicitly by the constraint Eq.
+    (60), so it is the curvature that has to be differentiated, not Theta. Once
+    ``gfe.jet.theta_jets`` carries dTheta and d^2Theta exactly, every covariant
+    derivative below is exact algebra -- there is no step size anywhere in this
+    function.
+
+    Convention
+    ----------
+    Theta_(1) uses the RAISED-index form, so it is a genuine (1,1) tensor. That
+    is what makes the contractions below well defined;
+    docs/validation.md D.1 settles the convention by measurement.
+
+    Parameters
+    ----------
+    em : ExactMetric with fourth derivatives and generated Christoffel tables
+    coords : (d,) array
+    theta : dict from ``gfe.jet.theta_jets``, keys 0, 1, 2
+
+    Returns
+    -------
+    dict with the keys ``D_tensor_terms`` expects.
+    """
+    from .derivatives import christoffel_exact, ricci_scalar_exact
+    from .jet import (
+        Jet,
+        _jet_from_object_array,
+        curvature_jet,
+    )
+
+    coords = np.asarray(coords, dtype=float)
+    curv = curvature_jet(em, coords)
+    d = curv["d"]
+
+    g_jet = curv["g"]
+    g_inv_jet = curv["g_inv"]
+    gam_plain, _ = christoffel_exact(em, coords)
+    # Gamma as a scalar jet, so that products with it are differentiated
+    # correctly. Its own derivatives are not needed: it always multiplies a
+    # quantity whose derivative is already taken.
+    gamma_jets = [
+        [[Jet(float(gam_plain[l, m, n]), np.zeros(d), np.zeros((d, d)))
+          for n in range(d)] for m in range(d)] for l in range(d)
+    ]
+    gamma = _jet_from_object_array(np.asarray(gamma_jets, dtype=object))
+
+    # --- sector 0 -------------------------------------------------------
+    # Box G0 and hess G0 = g^{mu nu} (nabla_mu nabla_nu G0), computed from the
+    # scalar jet directly: the jet already carries both partial derivative
+    # levels, so only the connection terms remain.
+    G0 = theta[0]
+    assert G0.shape == (), "Theta_(0) must be a scalar jet"
+    hess_G0 = np.zeros((d, d))
+    for mu in range(d):
+        for nu in range(d):
+            acc = G0.ddf[mu, nu]
+            for lam in range(d):
+                acc -= float(gam_plain[lam, mu, nu]) * G0.df[lam]
+            hess_G0[mu, nu] = acc
+    box_G0 = float(np.einsum("mn,mn->", g_inv_jet.f, hess_G0))
+
+    # --- sector 1 -------------------------------------------------------
+    # Theta_(1) is (1,1). Lower the upper index so the covariant derivatives
+    # act uniformly on a (0,2) tensor.
+    Th1 = theta[1]
+
+    # first covariant derivatives, then second, then contract. Theta_(1) is a
+    # (1,1) tensor, so both derivative levels act on it in that form.
+    cov1_Th1 = [_cov_deriv_mixed_jet(Th1, gamma, a) for a in range(d)]
+    box_G1 = np.zeros((d, d), dtype=object)
+    div2_G1 = np.zeros((d, d), dtype=object)
+    divdiv1 = None
+    for rho in range(d):
+        for sig in range(d):
+            c2 = _cov_deriv_mixed_jet(cov1_Th1[rho], gamma, sig)
+            w = float(g_inv_jet.f[rho, sig])
+            for mu in range(d):
+                for nu in range(d):
+                    box_G1[mu, nu] = _add_scaled(box_G1[mu, nu], _entry(c2, mu, nu), w)
+                    sym = 0.5 * (_entry(c2, mu, nu) + _entry(c2, nu, mu))
+                    div2_G1[mu, nu] = _add_scaled(div2_G1[mu, nu], sym, w)
+            for t in range(d):
+                for u in range(d):
+                    term = (
+                        float(g_inv_jet.f[rho, t]) * float(g_inv_jet.f[sig, u])
+                        * _entry(c2, t, u)
+                    )
+                    divdiv1 = term if divdiv1 is None else divdiv1 + term
+
+    out = {
+        "box_G0": box_G0,
+        "hess_G0": hess_G0,
+        "div2_G1": _jet_matrix_values(div2_G1),
+        "box_G1": _jet_matrix_values(box_G1),
+        "divdiv_G1": float(divdiv1.f) if divdiv1 is not None else 0.0,
+    }
+
+    # --- sector 2 -------------------------------------------------------
+    # Theta_(2) is a (0,4) tensor, so Eq. (68)'s sector-2 terms act on the
+    # covariant 4-tensor, not on the flattened m x m matrix.
+    #
+    #   term5      = nabla^eta nabla^rho [G_(2)]_{mu rho nu eta}
+    #   term6      = nabla^rho nabla^eta [G_(2)]_{eta mu rho nu}
+    #   commutator = (1/2)[nabla^rho, nabla^eta][G_(2)]_{rho eta mu nu}
+    Th2 = theta["2_cov"]
+    cov1 = [_cov_deriv_4tensor_jet(Th2, gamma, a) for a in range(d)]
+    cov2 = {}
+    for rho in range(d):
+        for sig in range(d):
+            cov2[(rho, sig)] = _cov_deriv_4tensor_jet(cov1[rho], gamma, sig)
+
+    term5 = np.zeros((d, d), dtype=object)
+    term6 = np.zeros((d, d), dtype=object)
+    commut = np.zeros((d, d), dtype=object)
+    for rho in range(d):
+        for sig in range(d):
+            c2 = cov2[(rho, sig)]
+            for mu in range(d):
+                for nu in range(d):
+                    for e in range(d):
+                        w = float(g_inv_jet.f[sig, e])
+                        term5[mu, nu] = _add_scaled(
+                            term5[mu, nu], _entry4(c2, mu, rho, nu, e), w
+                        )
+                        term6[mu, nu] = _add_scaled(
+                            term6[mu, nu], _entry4(c2, rho, mu, e, nu), w
+                        )
+                    for t in range(d):
+                        for u in range(d):
+                            w = (
+                                0.5
+                                * float(g_inv_jet.f[rho, t])
+                                * float(g_inv_jet.f[sig, u])
+                            )
+                            diff = _entry4(c2, t, rho, mu, u) - _entry4(
+                                cov2[(sig, rho)], u, sig, mu, t
+                            )
+                            commut[mu, nu] = _add_scaled(commut[mu, nu], diff, w)
+
+    out["term5"] = _jet_matrix_values(term5)
+    out["term6"] = _jet_matrix_values(term6)
+    out["commutator_G2"] = _jet_matrix_values(commut)
+    return out
+
+
+def _gamma_at(em, coords) -> np.ndarray:
+    from .derivatives import christoffel_exact
+
+    return christoffel_exact(em, coords)[0]
+
+
+
+# --------------------------------------------------------------------------
+# The full equation
+# --------------------------------------------------------------------------
+
+
+def einstein_residual(
+    G_blocks: dict,
+    g: np.ndarray,
+    ricci: np.ndarray,
+    ricci_scalar: float,
+    riemann_mixed: np.ndarray,
+    Lambda_G: float,
+    D: np.ndarray | None = None,
+    T: np.ndarray | None = None,
+    kappa: float | None = None,
+) -> np.ndarray:
+    """The residual of [P1] Eq. (66):
+
+        E_{mu nu} = R_{G(mu nu)} - (1/2) g_{mu nu}(R_G - 2 Lambda_G) + D_{mu nu}
+                    - kappa T_{mu nu}
+
+    A solution has E_{mu nu} = 0 for all mu, nu.
+
+    Parameters
+    ----------
+    ricci_scalar : R = g^{mu nu} R_{mu nu}.
+
+        **Not** ``np.trace(ricci)``: on a Lorentzian metric the time component
+        enters with g^{00} = -1, so the two differ. Pass the contracted value
+        (``gfe.metric.ricci_scalar``). This argument is used for a consistency
+        assertion only; the residual is built by contracting ``ricci`` with
+        ``g^{-1}`` itself, which is the definitionally correct route for the
+        *dressed* scalar.
+
+    Lambda_G : from gfe.forms.lambda_G on the G-blocks.
+    D : the second-derivative operator; zeros if None (vacuum, G constant).
+    T : stress-energy; zeros if None.
+    kappa : alpha/beta; ignored if T is None.
+
+    Notes
+    -----
+    R_G is the *dressed* Ricci scalar, computed from the dressed Ricci tensor by
+    contracting with the metric. [P1] Eq. (63) writes
+    R_G = Tr_F(gtilde^{-1}_G Rtilde); the two agree at the level of the trace
+    when the blocks are consistent, and using the contraction makes the Bianchi
+    structure transparent.
+    """
+    g = np.asarray(g, dtype=float)
+    ricci = np.asarray(ricci, dtype=float)
+    g_inv = np.linalg.inv(g)
+
+    RG_munu = dressed_ricci_tensor(G_blocks, ricci, riemann_mixed)
+    RG = float(np.einsum("mn,mn->", g_inv, RG_munu))
+
+    # Sanity check that the caller's scalar agrees with the metric contraction
+    # of the *undressed* Ricci tensor. A mismatch almost always means someone
+    # passed np.trace(ricci) on a Lorentzian background.
+    R_check = float(np.einsum("mn,mn->", g_inv, ricci))
+    if not np.isclose(R_check, float(ricci_scalar), rtol=1e-8, atol=1e-10):
+        raise ValueError(
+            f"ricci_scalar = {float(ricci_scalar):.6g} does not match "
+            f"g^mu_nu R_mu_nu = {R_check:.6g}. On a Lorentzian metric the Ricci "
+            f"scalar is g^{{mu nu}}R_{{mu nu}}, not np.trace(R)."
+        )
+
+    LHS = RG_munu - 0.5 * g * (RG - 2.0 * Lambda_G)
+
+    if D is not None:
+        LHS = LHS + np.asarray(D, dtype=float)
+
+    if T is not None and kappa is not None:
+        LHS = LHS - kappa * np.asarray(T, dtype=float)
+    elif T is not None:
+        raise ValueError("T supplied without kappa = alpha/beta")
+
+    return LHS
+
+
+# --------------------------------------------------------------------------
+# Verification helpers
+# --------------------------------------------------------------------------
+
+
+def check_gr_limit(
+    g: np.ndarray,
+    ricci: np.ndarray,
+    ricci_scalar: float,
+    T: np.ndarray,
+    G_N: float = 1.0,
+    l_P: float = 1.0,
+) -> dict:
+    """Gate A: does the residual reduce to Einstein's equations?
+
+    At G = I (no dressing, Lambda_G = 0, no D term), Eq. (66) becomes
+
+        R_{mu nu} - (1/2) g_{mu nu} R = kappa T_{mu nu}
+
+    and kappa must equal 8 pi G_N. With alpha = alpha' l_P^4, beta = l_P^4/(48 pi G_N),
+    that requires
+
+        kappa = alpha/beta = 48 pi G_N alpha'  = 8 pi G_N   =>   alpha' = 1/6.
+
+    **That is a prediction of the theory**, and a sharp thing to check: alpha'
+    is not free if the Einstein limit is to have the correct normalisation.
+    Returns the numbers so a caller can see the discrepancy.
+    """
+    g = np.asarray(g, dtype=float)
+    beta = beta_from_newton(G_N, l_P)
+    kappa_needed = 8.0 * np.pi * G_N
+    alpha_prime_needed = kappa_needed * beta / l_P**4
+
+    return {
+        "beta": beta,
+        "kappa_needed_for_newton": kappa_needed,
+        "alpha_prime_implied": alpha_prime_needed,
+        "alpha_implied": alpha_prime_needed * l_P**4,
+        "note": "alpha' = 1/6 gives kappa = 8 pi G_N at beta = lP^4/(48 pi G_N)",
+    }
+
+
+# --------------------------------------------------------------------------
+# Exact second derivatives of the G-field (PLAN.md 1.1b)
+# --------------------------------------------------------------------------
+
+
+def _add_scaled(acc, term, weight):
+    """acc + weight*term, tolerating an unfilled placeholder of 0.
+
+    The accumulation grids start as numpy zeros, so the first term must REPLACE
+    the placeholder rather than be added to it; adding is correct for every
+    later term.
+    """
+    if not hasattr(acc, "f"):
+        return weight * term
+    return acc + weight * term
+
+
+def _jet_matrix_values(m):
+    """Collapse an object grid of scalar jets to a plain float matrix."""
+    d = m.shape[0]
+    out = np.zeros((d, d))
+    for i in range(d):
+        for j in range(d):
+            entry = m[i, j]
+            out[i, j] = float(entry.f) if hasattr(entry, "f") else float(entry)
+    return out
+
+
+def _matrix_jet_from_jets(arr):
+    """Assemble a matrix jet from a (d,d) object array of SCALAR jets."""
+    from .jet import Jet, _jet_from_object_array
+
+    d = arr.shape[0]
+    lifted = np.empty(arr.shape, dtype=object)
+    for idx in np.ndindex(arr.shape):
+        v = arr[idx]
+        lifted[idx] = v if isinstance(v, Jet) else Jet(
+            np.array(float(v)), np.zeros(d), np.zeros((d, d))
+        )
+    return _jet_from_object_array(lifted)
+
+
+def _ja(arr):
+    """Assemble a jet from an object array of scalar jets."""
+    from .jet import _jet_from_object_array
+    return _jet_from_object_array(arr)
+
+
+def _entry(j, i, k):
+    from .jet import _entry as _e
+    return _e(j, i, k)
+
+
+def _entry4(j, a, b, c, e):
+    from .jet import _entry4 as _e4
+    return _e4(j, a, b, c, e)
+
+
+def _entry3(j, a, b, c):
+    """Extract entry [a,b,c] of a rank-3 tensor jet as a scalar jet."""
+    from .jet import Jet
+    return Jet(j.f[a, b, c], j.df[:, a, b, c], j.ddf[:, :, a, b, c])
+
+
+def _cov_deriv_mixed_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
+    """(nabla_direction A) for a (1,1) matrix jet: one upper, one lower index.
+
+    (nabla_d A)^mu{}_nu = d_d A^mu{}_nu + Gamma^mu_{d t} A^t{}_nu
+                                          - Gamma^t_{d nu} A^mu{}_t
+
+    Differentiating the (1,1) tensor DIRECTLY is what makes Theta_(1)
+    covariant. Lowering the index first and then differentiating is not
+    equivalent: g_{nu rho} varies, so the extra term is real, and for a constant
+    Theta_(1) it produces a nonzero derivative where the answer must be zero.
+    """
+    d = j.d
+    # Build the object array entry by entry. np.asarray on a nested list of
+    # size-d arrays tries to broadcast them into an extra axis, which silently
+    # turns a (d,d) grid into a (d,d,d) one and makes the shape collapse later.
+    out = np.empty((d, d), dtype=object)
+    for mu in range(d):
+        for nu in range(d):
+            acc = _entry(j, mu, nu).df[direction]
+            for t in range(d):
+                acc = acc + _entry3(gamma, mu, direction, t) * _entry(j, t, nu)
+                acc = acc - _entry3(gamma, t, direction, nu) * _entry(j, mu, t)
+            out[mu, nu] = acc
+    return _matrix_jet_from_jets(out)
+
+
+def _cov_deriv_matrix_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
+    """(nabla_direction A) for a matrix jet A with two lower indices.
+
+    (nabla_d A)_{lam mu} = d_d A_{lam mu} - Gamma^t_{d lam} A_{t mu}
+                                            - Gamma^t_{d mu} A_{lam t}
+    """
+    d = j.d
+    # Written explicitly rather than with einsum_deriv because the two
+    # connection contractions carry DIFFERENT index pairs; getting them the same
+    # way round is the standard way this derivative goes subtly wrong.
+    out = []
+    for lam in range(d):
+        row = []
+        for mu in range(d):
+            acc = _entry(j, lam, mu).df[direction]
+            for t in range(d):
+                acc = acc - (
+                    _entry3(gamma, t, direction, lam) * _entry(j, t, mu)
+                    + _entry3(gamma, t, direction, mu) * _entry(j, lam, t)
+                )
+            row.append(acc)
+        out.append(row)
+    return _ja(np.asarray(out, dtype=object))
+
+
+def _cov_deriv_4tensor_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
+    """(nabla_d T) for a 4-tensor jet with all indices lower."""
+    d = j.d
+    out = np.empty((d, d, d, d), dtype=object)
+    for a in range(d):
+        for b in range(d):
+            for c in range(d):
+                for e in range(d):
+                    acc = _entry4(j, a, b, c, e).df[direction]
+                    for t in range(d):
+                        acc = acc - (
+                            _entry3(gamma, t, direction, a) * _entry4(j, t, b, c, e)
+                            + _entry3(gamma, t, direction, b) * _entry4(j, a, t, c, e)
+                            + _entry3(gamma, t, direction, c) * _entry4(j, a, b, t, e)
+                            + _entry3(gamma, t, direction, e) * _entry4(j, a, b, c, t)
+                        )
+                    out[a, b, c, e] = acc
+    return _ja(out)
+
+
+def _raise_last(jet4: Jet, g_inv_jet: Jet) -> Jet:
+    """T^{... sig} = g^{sig tau} T_{... tau}, raising only the final index."""
+    d = jet4.d
+    out = np.empty((d, d, d, d), dtype=object)
+    for a in range(d):
+        for b in range(d):
+            for c in range(d):
+                for sig in range(d):
+                    acc = None
+                    for tau in range(d):
+                        term = _entry4(jet4, a, b, c, tau) * _entry(g_inv_jet, sig, tau)
+                        acc = term if acc is None else acc + term
+                    out[a, b, c, sig] = acc
+    return _ja(out)
+
+
+def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
+    """The eight inputs of [P1] Eq. (68), computed EXACTLY.
+
+    This replaces ``second_derivs_of_gfield``'s finite differencing. The key
+    point of PLAN.md 1.1b: Theta is defined implicitly by the constraint Eq.
+    (60), so it is the curvature that has to be differentiated, not Theta. Once
+    ``gfe.jet.theta_jets`` carries dTheta and d^2Theta exactly, every covariant
+    derivative below is exact algebra -- there is no step size anywhere in this
+    function.
+
+    Convention
+    ----------
+    Theta_(1) uses the RAISED-index form, so it is a genuine (1,1) tensor. That
+    is what makes the contractions below well defined;
+    docs/validation.md D.1 settles the convention by measurement.
+
+    Parameters
+    ----------
+    em : ExactMetric with fourth derivatives and generated Christoffel tables
+    coords : (d,) array
+    theta : dict from ``gfe.jet.theta_jets``, keys 0, 1, 2
+
+    Returns
+    -------
+    dict with the keys ``D_tensor_terms`` expects.
+    """
+    from .derivatives import christoffel_exact, ricci_scalar_exact
+    from .jet import (
+        Jet,
+        _jet_from_object_array,
+        curvature_jet,
+    )
+
+    coords = np.asarray(coords, dtype=float)
+    curv = curvature_jet(em, coords)
+    d = curv["d"]
+
+    g_jet = curv["g"]
+    g_inv_jet = curv["g_inv"]
+    gam_plain, _ = christoffel_exact(em, coords)
+    # Gamma as a scalar jet, so that products with it are differentiated
+    # correctly. Its own derivatives are not needed: it always multiplies a
+    # quantity whose derivative is already taken.
+    gamma_jets = [
+        [[Jet(float(gam_plain[l, m, n]), np.zeros(d), np.zeros((d, d)))
+          for n in range(d)] for m in range(d)] for l in range(d)
+    ]
+    gamma = _jet_from_object_array(np.asarray(gamma_jets, dtype=object))
+
+    # --- sector 0 -------------------------------------------------------
+    # Box G0 and hess G0 = g^{mu nu} (nabla_mu nabla_nu G0), computed from the
+    # scalar jet directly: the jet already carries both partial derivative
+    # levels, so only the connection terms remain.
+    G0 = theta[0]
+    assert G0.shape == (), "Theta_(0) must be a scalar jet"
+    hess_G0 = np.zeros((d, d))
+    for mu in range(d):
+        for nu in range(d):
+            acc = G0.ddf[mu, nu]
+            for lam in range(d):
+                acc -= float(gam_plain[lam, mu, nu]) * G0.df[lam]
+            hess_G0[mu, nu] = acc
+    box_G0 = float(np.einsum("mn,mn->", g_inv_jet.f, hess_G0))
+
+    # --- sector 1 -------------------------------------------------------
+    # Theta_(1) is (1,1). Lower the upper index so the covariant derivatives
+    # act uniformly on a (0,2) tensor.
+    Th1 = theta[1]
+
+    # first covariant derivatives, then second, then contract. Theta_(1) is a
+    # (1,1) tensor, so both derivative levels act on it in that form.
+    cov1_Th1 = [_cov_deriv_mixed_jet(Th1, gamma, a) for a in range(d)]
+    box_G1 = np.zeros((d, d), dtype=object)
+    div2_G1 = np.zeros((d, d), dtype=object)
+    divdiv1 = None
+    for rho in range(d):
+        for sig in range(d):
+            c2 = _cov_deriv_mixed_jet(cov1_Th1[rho], gamma, sig)
+            w = float(g_inv_jet.f[rho, sig])
+            for mu in range(d):
+                for nu in range(d):
+                    box_G1[mu, nu] = _add_scaled(box_G1[mu, nu], _entry(c2, mu, nu), w)
+                    sym = 0.5 * (_entry(c2, mu, nu) + _entry(c2, nu, mu))
+                    div2_G1[mu, nu] = _add_scaled(div2_G1[mu, nu], sym, w)
+            for t in range(d):
+                for u in range(d):
+                    term = (
+                        float(g_inv_jet.f[rho, t]) * float(g_inv_jet.f[sig, u])
+                        * _entry(c2, t, u)
+                    )
+                    divdiv1 = term if divdiv1 is None else divdiv1 + term
+
+    out = {
+        "box_G0": box_G0,
+        "hess_G0": hess_G0,
+        "div2_G1": _jet_matrix_values(div2_G1),
+        "box_G1": _jet_matrix_values(box_G1),
+        "divdiv_G1": float(divdiv1.f) if divdiv1 is not None else 0.0,
+    }
+
+    # --- sector 2 -------------------------------------------------------
+    # Theta_(2) is a (0,4) tensor, so Eq. (68)'s sector-2 terms act on the
+    # covariant 4-tensor, not on the flattened m x m matrix.
+    #
+    #   term5      = nabla^eta nabla^rho [G_(2)]_{mu rho nu eta}
+    #   term6      = nabla^rho nabla^eta [G_(2)]_{eta mu rho nu}
+    #   commutator = (1/2)[nabla^rho, nabla^eta][G_(2)]_{rho eta mu nu}
+    Th2 = theta["2_cov"]
+    cov1 = [_cov_deriv_4tensor_jet(Th2, gamma, a) for a in range(d)]
+    cov2 = {}
+    for rho in range(d):
+        for sig in range(d):
+            cov2[(rho, sig)] = _cov_deriv_4tensor_jet(cov1[rho], gamma, sig)
+
+    term5 = np.zeros((d, d), dtype=object)
+    term6 = np.zeros((d, d), dtype=object)
+    commut = np.zeros((d, d), dtype=object)
+    for rho in range(d):
+        for sig in range(d):
+            c2 = cov2[(rho, sig)]
+            for mu in range(d):
+                for nu in range(d):
+                    for e in range(d):
+                        w = float(g_inv_jet.f[sig, e])
+                        term5[mu, nu] = _add_scaled(
+                            term5[mu, nu], _entry4(c2, mu, rho, nu, e), w
+                        )
+                        term6[mu, nu] = _add_scaled(
+                            term6[mu, nu], _entry4(c2, rho, mu, e, nu), w
+                        )
+                    for t in range(d):
+                        for u in range(d):
+                            w = (
+                                0.5
+                                * float(g_inv_jet.f[rho, t])
+                                * float(g_inv_jet.f[sig, u])
+                            )
+                            diff = _entry4(c2, t, rho, mu, u) - _entry4(
+                                cov2[(sig, rho)], u, sig, mu, t
+                            )
+                            commut[mu, nu] = _add_scaled(commut[mu, nu], diff, w)
+
+    out["term5"] = _jet_matrix_values(term5)
+    out["term6"] = _jet_matrix_values(term6)
+    out["commutator_G2"] = _jet_matrix_values(commut)
+    return out
+
+    h = _step_scale(em, coords)
+
+    def cov1(dirn, pts):
+        """(nabla_dirn G1)^lam_mu at pts."""
+        e = h * np.eye(d)[dirn]
+        part = (G1_of(pts + e) - G1_of(pts - e)) / (2.0 * h)
+        base = G1_of(pts)
+        # connection at pts, for the trailing indices
+        gam = _gamma_at(em, pts)
+        out_ = np.zeros_like(part)
+        for lam in range(d):
+            for mu in range(d):
+                acc = part[lam, mu]
+                for t_ in range(d):
+                    acc -= gam[t_, dirn, lam] * base[t_, mu]
+                    acc -= gam[t_, dirn, mu] * base[lam, t_]
+                out_[lam, mu] = acc
+        return out_
+
+    def cov2(dir1, dir2):
+        """(nabla_dir2 nabla_dir1 G1): full matrix."""
+        e = h * np.eye(d)[dir2]
+        part = (cov1(dir1, coords + e) - cov1(dir1, coords - e)) / (2.0 * h)
+        base = cov1(dir1, coords)
+        gam = _gamma_at(em, coords)
+        res = np.zeros_like(part)
+        for lam in range(d):
+            for mu in range(d):
+                acc = part[lam, mu]
+                for t_ in range(d):
+                    acc -= gam[t_, dir2, lam] * base[t_, mu]
+                    acc -= gam[t_, dir2, mu] * base[lam, t_]
+                res[lam, mu] = acc
+        return res
+
+    # box_G1[mu,nu] = g^{rho sig} nabla_rho nabla_sig G1_{mu nu}
+    # div2_G1[mu,nu] = g^{rho sig} nabla_(sig nabla_|rho| G1_{rho) mu}  (symmetrised)
+    box_G1 = np.zeros((d, d))
+    div2_G1 = np.zeros((d, d))
+    for rho in range(d):
+        for sig in range(d):
+            c2 = cov2(sig, rho)
+            box_G1 += g_inv[rho, sig] * c2
+            # symmetrise over (mu, nu) with rho contracted into the last index
+            div2_G1 += g_inv[rho, sig] * 0.5 * (c2 + c2.T)
+
+    # divdiv_G1 = g^{rho r2} g^{eta e2} nabla_r2 nabla_e2 G1_{rho eta}
+    divdiv = 0.0
+    for r2 in range(d):
+        for e2 in range(d):
+            c2 = cov2(r2, e2)
+            divdiv += float(np.einsum("rt,eu,tu->", g_inv, g_inv, c2))
+
+    out["div2_G1"] = div2_G1
+    out["box_G1"] = box_G1
+    out["divdiv_G1"] = divdiv
+    out["term5"] = np.zeros((d, d))
+    out["term6"] = np.zeros((d, d))
+    out["commutator_G2"] = np.zeros((d, d))
+    return out
+
+
+def _gamma_at(em, coords) -> np.ndarray:
+    from .derivatives import christoffel_exact
+
+    return christoffel_exact(em, coords)[0]
+
+
+
+# --------------------------------------------------------------------------
+# The full equation
+# --------------------------------------------------------------------------
+
+
+def einstein_residual(
+    G_blocks: dict,
+    g: np.ndarray,
+    ricci: np.ndarray,
+    ricci_scalar: float,
+    riemann_mixed: np.ndarray,
+    Lambda_G: float,
+    D: np.ndarray | None = None,
+    T: np.ndarray | None = None,
+    kappa: float | None = None,
+) -> np.ndarray:
+    """The residual of [P1] Eq. (66):
+
+        E_{mu nu} = R_{G(mu nu)} - (1/2) g_{mu nu}(R_G - 2 Lambda_G) + D_{mu nu}
+                    - kappa T_{mu nu}
+
+    A solution has E_{mu nu} = 0 for all mu, nu.
+
+    Parameters
+    ----------
+    ricci_scalar : R = g^{mu nu} R_{mu nu}.
+
+        **Not** ``np.trace(ricci)``: on a Lorentzian metric the time component
+        enters with g^{00} = -1, so the two differ. Pass the contracted value
+        (``gfe.metric.ricci_scalar``). This argument is used for a consistency
+        assertion only; the residual is built by contracting ``ricci`` with
+        ``g^{-1}`` itself, which is the definitionally correct route for the
+        *dressed* scalar.
+
+    Lambda_G : from gfe.forms.lambda_G on the G-blocks.
+    D : the second-derivative operator; zeros if None (vacuum, G constant).
+    T : stress-energy; zeros if None.
+    kappa : alpha/beta; ignored if T is None.
+
+    Notes
+    -----
+    R_G is the *dressed* Ricci scalar, computed from the dressed Ricci tensor by
+    contracting with the metric. [P1] Eq. (63) writes
+    R_G = Tr_F(gtilde^{-1}_G Rtilde); the two agree at the level of the trace
+    when the blocks are consistent, and using the contraction makes the Bianchi
+    structure transparent.
+    """
+    g = np.asarray(g, dtype=float)
+    ricci = np.asarray(ricci, dtype=float)
+    g_inv = np.linalg.inv(g)
+
+    RG_munu = dressed_ricci_tensor(G_blocks, ricci, riemann_mixed)
+    RG = float(np.einsum("mn,mn->", g_inv, RG_munu))
+
+    # Sanity check that the caller's scalar agrees with the metric contraction
+    # of the *undressed* Ricci tensor. A mismatch almost always means someone
+    # passed np.trace(ricci) on a Lorentzian background.
+    R_check = float(np.einsum("mn,mn->", g_inv, ricci))
+    if not np.isclose(R_check, float(ricci_scalar), rtol=1e-8, atol=1e-10):
+        raise ValueError(
+            f"ricci_scalar = {float(ricci_scalar):.6g} does not match "
+            f"g^mu_nu R_mu_nu = {R_check:.6g}. On a Lorentzian metric the Ricci "
+            f"scalar is g^{{mu nu}}R_{{mu nu}}, not np.trace(R)."
+        )
+
+    LHS = RG_munu - 0.5 * g * (RG - 2.0 * Lambda_G)
+
+    if D is not None:
+        LHS = LHS + np.asarray(D, dtype=float)
+
+    if T is not None and kappa is not None:
+        LHS = LHS - kappa * np.asarray(T, dtype=float)
+    elif T is not None:
+        raise ValueError("T supplied without kappa = alpha/beta")
+
+    return LHS
+
+
+# --------------------------------------------------------------------------
+# Verification helpers
+# --------------------------------------------------------------------------
+
+
+def check_gr_limit(
+    g: np.ndarray,
+    ricci: np.ndarray,
+    ricci_scalar: float,
+    T: np.ndarray,
+    G_N: float = 1.0,
+    l_P: float = 1.0,
+) -> dict:
+    """Gate A: does the residual reduce to Einstein's equations?
+
+    At G = I (no dressing, Lambda_G = 0, no D term), Eq. (66) becomes
+
+        R_{mu nu} - (1/2) g_{mu nu} R = kappa T_{mu nu}
+
+    and kappa must equal 8 pi G_N. With alpha = alpha' l_P^4, beta = l_P^4/(48 pi G_N),
+    that requires
+
+        kappa = alpha/beta = 48 pi G_N alpha'  = 8 pi G_N   =>   alpha' = 1/6.
+
+    **That is a prediction of the theory**, and a sharp thing to check: alpha'
+    is not free if the Einstein limit is to have the correct normalisation.
+    Returns the numbers so a caller can see the discrepancy.
+    """
+    g = np.asarray(g, dtype=float)
+    beta = beta_from_newton(G_N, l_P)
+    kappa_needed = 8.0 * np.pi * G_N
+    alpha_prime_needed = kappa_needed * beta / l_P**4
+
+    return {
+        "beta": beta,
+        "kappa_needed_for_newton": kappa_needed,
+        "alpha_prime_implied": alpha_prime_needed,
+        "alpha_implied": alpha_prime_needed * l_P**4,
+        "note": "alpha' = 1/6 gives kappa = 8 pi G_N at beta = lP^4/(48 pi G_N)",
+    }
+
+

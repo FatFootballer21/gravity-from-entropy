@@ -679,7 +679,16 @@ def _jet_matrix(arr, d: int | None = None) -> Jet:
 
     if d is None:
         probe = arr.flat[0]
-        d = probe.d if isinstance(probe, Jet) else arr.ndim
+        if isinstance(probe, Jet):
+            d = probe.d
+        else:
+            # A matrix of plain numbers in d spacetime dimensions has arr.ndim
+            # == 2, NOT d. Inferring d from arr.ndim here gave d = 2 for every
+            # 4x4 array and silently truncated every derivative to two axes.
+            raise ValueError(
+                "dimension d is required when the entries are plain numbers; "
+                "arr.ndim is the rank of the array, not the spacetime dimension"
+            )
 
     lifted = np.empty(arr.shape, dtype=object)
     for idx in np.ndindex(arr.shape):
@@ -719,14 +728,20 @@ def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict
     g2j = form_metric_jet(gij)
 
     Th0 = (constant(1.0, d) - beta * ricci_scalar_jet(curv)) + alpha * matter_jets[0]
-    Th1 = (np.eye(d) - beta * (ricci_tensor_jet(curv) @ gij)) + alpha * (
+    eye = _jet_matrix(np.eye(d), d)
+    Th1 = (eye - beta * (ricci_tensor_jet(curv) @ gij)) + alpha * (
         matter_jets[1] @ gij
     )
     Th2_cov = g2j - beta * curv["riemann_jet"]
     if matter_jets.get(2) is not None:
         Th2_cov = Th2_cov + alpha * matter_jets[2]
 
-    return {0: Th0, 1: Th1, 2: flatten_2form_jet(g2j, Th2_cov)}
+    out = {0: Th0, 1: Th1, 2: flatten_2form_jet(g2j, Th2_cov)}
+    # Eq. (68)'s sector-2 terms act on the 4-tensor, not on the flattened m x m
+    # matrix. Keep it, rather than making callers rebuild it and risk the two
+    # diverging.
+    out["2_cov"] = Th2_cov
+    return out
 
 
 def _jet_matrix(arr, d: int | None = None) -> Jet:
@@ -739,7 +754,16 @@ def _jet_matrix(arr, d: int | None = None) -> Jet:
 
     if d is None:
         probe = arr.flat[0]
-        d = probe.d if isinstance(probe, Jet) else arr.ndim
+        if isinstance(probe, Jet):
+            d = probe.d
+        else:
+            # A matrix of plain numbers in d spacetime dimensions has arr.ndim
+            # == 2, NOT d. Inferring d from arr.ndim here gave d = 2 for every
+            # 4x4 array and silently truncated every derivative to two axes.
+            raise ValueError(
+                "dimension d is required when the entries are plain numbers; "
+                "arr.ndim is the rank of the array, not the spacetime dimension"
+            )
 
     lifted = np.empty(arr.shape, dtype=object)
     for idx in np.ndindex(arr.shape):

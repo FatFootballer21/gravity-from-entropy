@@ -456,8 +456,8 @@ def _theta_jet(em, pt, alpha, beta):
     curv = curvature_jet(em, pt)
     matter = {
         0: constant(0.0, d),
-        1: _jet_matrix(np.zeros((d, d))),
-        2: _jet_matrix(np.zeros((d, d, d, d))),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
     }
     return theta_jets(curv, matter, alpha, beta)
 

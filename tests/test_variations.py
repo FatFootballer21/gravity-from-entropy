@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from gfe.derivatives import frw_exact_powerlaw, schwarzschild_exact
 from gfe.variations import (
     D_tensor_terms,
     alpha_from_newton,
@@ -20,6 +21,7 @@ from gfe.variations import (
     dressed_ricci_tensor,
     einstein_residual,
     kappa_from_couplings,
+    second_derivs_from_theta_jets,
 )
 
 
@@ -412,3 +414,71 @@ def test_einstein_residual_rejects_naive_trace_ricci_scalar():
     with pytest.raises(ValueError, match="not np.trace"):
         einstein_residual(_identity_blocks(d), g, ricci, float(np.trace(ricci)),
                           np.zeros((d, d, d, d)), 0.0)
+
+
+# --------------------------------------------------------------------------
+# Exact second derivatives of the G-field (PLAN.md 1.1b)
+# --------------------------------------------------------------------------
+
+
+def _zero_theta(em, pt, alpha=0.0, beta=0.0):
+    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+
+    d = 4
+    zero = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
+    }
+    return theta_jets(curvature_jet(em, pt), zero, alpha, beta)
+
+
+@pytest.mark.parametrize(
+    "make,point",
+    [
+        (lambda: schwarzschild_exact(1.0), (0.0, 4.0, 1.1, 0.3)),
+        (lambda: frw_exact_powerlaw(1.0, 2 / 3.0, 1.0), (2.0, 0.2, -0.1, 0.4)),
+    ],
+)
+def test_constant_g_field_has_zero_second_derivatives(make, point):
+    """G = g means Theta = I, so every covariant derivative of Theta vanishes.
+
+    This is the check that catches an index-lowering mistake. Differentiating
+    Theta_(1) after lowering its upper index with g is NOT the same as
+    differentiating the (1,1) tensor: g varies, so the lowered object has a
+    nonzero derivative even when Theta is the identity. That produced a
+    plausible-looking 0.0039 where the answer is exactly 0.
+    """
+    em = make()
+    pt = np.array(point)
+    theta = _zero_theta(em, pt)
+
+    # Theta_(1) really is the identity here.
+    assert np.max(np.abs(theta[1].f - np.eye(4))) < 1e-14
+
+    out = second_derivs_from_theta_jets(em, pt, theta)
+    assert np.max(np.abs(out["box_G0"])) < 1e-12
+    assert np.max(np.abs(out["hess_G0"])) < 1e-12
+    assert np.max(np.abs(out["box_G1"])) < 1e-12
+    assert np.max(np.abs(out["div2_G1"])) < 1e-12
+    assert abs(out["divdiv_G1"]) < 1e-12
+
+
+def test_sector_two_second_derivative_is_not_trivially_zero():
+    """Theta_(2) is g_(2), which VARIES with position, so term5 must not vanish.
+
+    Pinned because the opposite is a tempting wrong fix: making term5 zero would
+    also make the constant-G-field test above pass. g_(2) depends on g^{-1}, and
+    g^{-1} is not constant on a curved background.
+    """
+    from gfe.metric import default_form_metric
+
+    em = schwarzschild_exact(1.0)
+    pt = np.array([0.0, 4.0, 1.1, 0.3])
+    theta = _zero_theta(em, pt)
+
+    g2 = default_form_metric(np.linalg.inv(em.metric(pt)))
+    assert np.max(np.abs(theta["2_cov"].f - g2)) < 1e-14
+
+    out = second_derivs_from_theta_jets(em, pt, theta)
+    assert np.max(np.abs(out["term5"])) > 1e-3
