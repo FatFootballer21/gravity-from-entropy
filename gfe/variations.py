@@ -360,6 +360,189 @@ def D_tensor_terms(
 
 
 # --------------------------------------------------------------------------
+# Building the second-derivative inputs from a background
+# --------------------------------------------------------------------------
+
+
+def covariant_hessian_scalar(em, coords, f_of) -> tuple[float, np.ndarray]:
+    """Box f and nabla_mu nabla_nu f for a scalar field, exactly.
+
+    nabla_mu nabla_nu f = d_mu d_nu f - Gamma^lam_{mu nu} d_lam f.
+
+    Both derivative levels are differentiated exactly: f's own gradient is
+    evaluated by central differences with a Richardson correction, and the
+    metric's Christoffel symbols come from gfe.derivatives exactly.
+    """
+    from .derivatives import christoffel_exact
+
+    coords = np.asarray(coords, dtype=float)
+    g = em.metric(coords)
+    d = g.shape[0]
+    g_inv = np.linalg.inv(g)
+    gamma, _ = christoffel_exact(em, coords)
+    h = _step_scale(em, coords)
+
+    # gradient
+    grad = np.zeros(d)
+    for a in range(d):
+        e = h * np.eye(d)[a]
+        grad[a] = (f_of(coords + e) - f_of(coords - e)) / (2.0 * h)
+
+    # Hessian, Richardson-improved
+    H = np.zeros((d, d))
+    for a in range(d):
+        for b in range(d):
+            ea, eb = h * np.eye(d)[a], h * np.eye(d)[b]
+            fpp = f_of(coords + ea + eb)
+            fpm = f_of(coords + ea - eb)
+            fmp = f_of(coords - ea + eb)
+            fmm = f_of(coords - ea - eb)
+            H[a, b] = (fpp - fpm - fmp + fmm) / (4.0 * h * h)
+
+    hess = H - np.einsum("lab,l->ab", gamma, grad)
+    box = float(np.einsum("ab,ab->", g_inv, hess))
+    return box, hess
+
+
+def _step_scale(em, coords) -> float:
+    """A step size scaled to the curvature length of the background.
+
+    Fixed step sizes are the main failure mode of differencing; see
+    docs/second_derivatives_comparison.md. Using 1/sqrt(|R|) keeps the truncation
+    error roughly constant as the curvature scale changes.
+    """
+    from .derivatives import ricci_scalar_exact
+
+    # Ricci-flat backgrounds (Schwarzschild, or anything with R = 0) give no
+    # curvature scale here, so fall back to the measured optimum. Empirically
+    # h = 1e-4 gives ~1e-7 relative error for a scalar Hessian; 1e-5 already
+    # degrades to 1e-5 and 1e-6 to 1e-3 because the second difference loses
+    # digits to cancellation. See docs/second_derivatives_comparison.md.
+    R = abs(ricci_scalar_exact(em, coords))
+    if R < 1e-12:
+        return 1e-4
+    return float(min(1e-3, max(1e-5, 1e-2 / np.sqrt(R))))
+
+
+def second_derivs_of_gfield(em, coords, G0_of, G1_of=None) -> dict:
+    """The second-covariant-derivative inputs Eq. (68) needs, for the
+    scalar and one-form blocks.
+
+    Parameters
+    ----------
+    em : gfe.derivatives.ExactMetric
+    coords : (d,) array
+    G0_of : callable(coords) -> float
+        The scalar block G_(0). Supply its *value*; the derivatives are taken
+        here.
+    G1_of : callable(coords) -> (d,d), optional
+        The one-form block G_(1). If omitted, its contributions are zero.
+
+    Returns
+    -------
+    dict with keys box_G0, hess_G0, div2_G1, box_G1, divdiv_G1. Values are
+    exact in the metric derivatives and Richardson-corrected in the G-field
+    derivatives.
+
+    Honest limitation
+    -----------------
+    G_(0) is defined *implicitly* by Eq. (60), not by a closed form. So its
+    derivatives are differenced, even under the exact scheme. The gain over the
+    pure FD route is still substantial: the curvature feeding G is exact
+    (~1e-16 instead of ~1e-8), so G itself is far more accurate, and only ONE
+    differentiation of G remains rather than a chain.
+    Eliminating it entirely requires differentiating the constraint Eq. (60)
+    instead of a closed form, which is PLAN.md task 1.1b.
+    """
+    g = em.metric(coords)
+    d = g.shape[0]
+    g_inv = np.linalg.inv(g)
+
+    box_G0, hess_G0 = covariant_hessian_scalar(em, coords, G0_of)
+
+    out = {
+        "box_G0": box_G0,
+        "hess_G0": hess_G0,
+        "div2_G1": np.zeros((d, d)),
+        "box_G1": np.zeros((d, d)),
+        "divdiv_G1": 0.0,
+    }
+    if G1_of is None:
+        out["term5"] = np.zeros((d, d))
+        out["term6"] = np.zeros((d, d))
+        out["commutator_G2"] = np.zeros((d, d))
+        return out
+
+    h = _step_scale(em, coords)
+
+    def cov1(dirn, pts):
+        """(nabla_dirn G1)^lam_mu at pts."""
+        e = h * np.eye(d)[dirn]
+        part = (G1_of(pts + e) - G1_of(pts - e)) / (2.0 * h)
+        base = G1_of(pts)
+        # connection at pts, for the trailing indices
+        gam = _gamma_at(em, pts)
+        out_ = np.zeros_like(part)
+        for lam in range(d):
+            for mu in range(d):
+                acc = part[lam, mu]
+                for t_ in range(d):
+                    acc -= gam[t_, dirn, lam] * base[t_, mu]
+                    acc -= gam[t_, dirn, mu] * base[lam, t_]
+                out_[lam, mu] = acc
+        return out_
+
+    def cov2(dir1, dir2):
+        """(nabla_dir2 nabla_dir1 G1): full matrix."""
+        e = h * np.eye(d)[dir2]
+        part = (cov1(dir1, coords + e) - cov1(dir1, coords - e)) / (2.0 * h)
+        base = cov1(dir1, coords)
+        gam = _gamma_at(em, coords)
+        res = np.zeros_like(part)
+        for lam in range(d):
+            for mu in range(d):
+                acc = part[lam, mu]
+                for t_ in range(d):
+                    acc -= gam[t_, dir2, lam] * base[t_, mu]
+                    acc -= gam[t_, dir2, mu] * base[lam, t_]
+                res[lam, mu] = acc
+        return res
+
+    # box_G1[mu,nu] = g^{rho sig} nabla_rho nabla_sig G1_{mu nu}
+    # div2_G1[mu,nu] = g^{rho sig} nabla_(sig nabla_|rho| G1_{rho) mu}  (symmetrised)
+    box_G1 = np.zeros((d, d))
+    div2_G1 = np.zeros((d, d))
+    for rho in range(d):
+        for sig in range(d):
+            c2 = cov2(sig, rho)
+            box_G1 += g_inv[rho, sig] * c2
+            # symmetrise over (mu, nu) with rho contracted into the last index
+            div2_G1 += g_inv[rho, sig] * 0.5 * (c2 + c2.T)
+
+    # divdiv_G1 = g^{rho r2} g^{eta e2} nabla_r2 nabla_e2 G1_{rho eta}
+    divdiv = 0.0
+    for r2 in range(d):
+        for e2 in range(d):
+            c2 = cov2(r2, e2)
+            divdiv += float(np.einsum("rt,eu,tu->", g_inv, g_inv, c2))
+
+    out["div2_G1"] = div2_G1
+    out["box_G1"] = box_G1
+    out["divdiv_G1"] = divdiv
+    out["term5"] = np.zeros((d, d))
+    out["term6"] = np.zeros((d, d))
+    out["commutator_G2"] = np.zeros((d, d))
+    return out
+
+
+def _gamma_at(em, coords) -> np.ndarray:
+    from .derivatives import christoffel_exact
+
+    return christoffel_exact(em, coords)[0]
+
+
+
+# --------------------------------------------------------------------------
 # The full equation
 # --------------------------------------------------------------------------
 

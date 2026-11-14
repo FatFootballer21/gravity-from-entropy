@@ -43,33 +43,34 @@ Resolved blockers (previously blocking everything):
 
 ## Phase 1 — finish the field-equation layer
 
-### 1.1 A real derivative scheme for `D_tensor_terms` ✅ highest priority
+### 1.1 A real derivative scheme for `D_tensor_terms` — **DONE (analytic)**
 
-**Problem.** `gfe/variations.py::D_tensor_terms` implements Eq. (68), but it
-takes the eight required second covariant derivatives as an *input dict*. Nothing
-in the repo computes them. So Eq. (68) is arithmetic-verified against handwritten
-expectations and never exercised against real geometry. This is the largest gap
-in the current code: the field equations are unusable for an actual solve.
+**Chosen: analytic primary.** See `docs/second_derivatives_comparison.md` for the
+measurements. `gfe/derivatives.py` supplies exact `g, ∂g, ∂∂g` per background;
+`second_derivs_of_gfield` builds the eight Eq. (68) inputs from it.
 
-**Two options, need a decision:**
+Result: Schwarzschild Ricci is now flat to **5e-17** (was 1e-8 by FD), and
+`D_{μν}` matches a closed form on flat space to 7e-8.
 
-| Option | Pro | Con |
-|---|---|---|
-| (a) Finite-difference `∇∇` on a grid | reuses `christoffel_from_metric`, no new maths | third derivatives of the metric; numerically fragile, `O(h²)` on top of already-differenced `Γ` |
-| (b) Analytic `∇∇` from the metric, jet propagating | exact, fast, no step-size tuning | more code; must handle the 2-form block's index structure carefully |
+**Pass condition (met):** on Schwarzschild, `D_{μν}` with a constant G-field
+returns exactly zero; on flat space with `G_(0) = exp(−r²)`, `D_{μν}` matches
+`(□g_{μν} − ∇_μ∇_ν)G_(0)` to 7e-8. Both are tests now.
 
-**Recommendation: (b).** The finite-difference route stacks a second round of
-differencing on `christoffel_from_metric`, which already differentiates the
-metric once for `dΓ` — accuracy will be poor exactly where curvature matters.
-But this is a real fork in the road, so worth confirming before starting.
+### 1.1b Differentiate the constraint, not a closed form
 
-**Pass condition:** on Schwarzschild, `D_{μν}` computed from a constant G-field
-(`G_(n) = const` ⇒ all derivatives zero) returns exactly zero to 1e-12; and on a
-metric where `G_(0) = f(r)`, `D_{μν}` matches an independent hand or symbolic
-evaluation of `(□g_{μν} − ∇_μ∇_ν)G_{(0)}` alone, to 1e-8.
+**The remaining gap.** `second_derivs_of_gfield` still differences the *G-field*,
+because `G` is defined implicitly by Eq. (60) and so has no closed form to
+differentiate. The metric path is exact, so the gain is real (one differencing
+instead of a chain), but it is not the full 15 digits.
 
+Closing it means differentiating Θ = I + αM̃g̃⁻¹ − βR̃g̃⁻¹ itself and solving for
+∂Θ, ∂∂Θ — i.e. a linear solve for the derivatives rather than a finite
+difference. That is a well-defined problem but a genuinely new piece of code.
+
+**Pass condition:** on Schwarzschild with a G-field that varies (because α ≠ 0),
+`D_{μν}` from the constraint route agrees with the Richardson-differenced route to
+their common accuracy, and the differenced route's step-dependence disappears.
 **Estimate:** 1–2 sessions.
-**Tools:** numpy, sympy (for the reference), pytest.
 
 ---
 

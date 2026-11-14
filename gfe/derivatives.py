@@ -1,0 +1,437 @@
+"""Exact first and second derivatives of the metric, per background.
+
+This is the analytic derivative layer chosen over finite differences; see
+docs/second_derivatives_comparison.md for the measurements behind that choice.
+
+The contract
+------------
+A background supplies
+
+    g, dg, ddg   with   dg[sig, mu, nu]      = d_sig g_{mu nu}
+                        ddg[sig, tau, mu, nu] = d_sig d_tau g_{mu nu}
+
+both exact, no step size. Everything downstream (Christoffel, Riemann, Ricci,
+D_{mu nu}) then inherits full precision, and the only error in the field
+equations comes from the linear algebra, not from differencing.
+
+Why FD was rejected for this role
+---------------------------------
+Differentiating the metric to get Gamma, then differentiating Gamma by
+difference-quotienting, then building the G-field from the curvature and
+differentiating *that* again, compounds error. Measured on the Ricci scalar alone
+the best achievable was 8 significant digits at an optimally tuned step, against
+gate A's requirement of 1e-8 in the 3 beta R slope. See the comparison doc.
+
+Interface
+---------
+A background is a small object with methods
+
+    metric(coords)        -> (d, d)
+    dmetric(coords)       -> (d, d, d)
+    ddmetric(coords)      -> (d, d, d, d)
+
+and nothing else. `ExactMetric` is a concrete base holding the callables, so a new
+background is one constructor call.
+
+Caching
+-------
+`metric_with_derivs` evaluates all three together. For static backgrounds the
+derivatives with respect to t are identically zero and are filled as exact zeros,
+not differenced.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+__all__ = [
+    "ExactMetric",
+    "flat_metric",
+    "schwarzschild_exact",
+    "frw_exact",
+    "frw_exact_powerlaw",
+    "christoffel_exact",
+    "dchristoffel_exact",
+    "riemann_exact",
+    "ricci_exact",
+    "ricci_scalar_exact",
+    "check_against_fd",
+]
+
+
+class ExactMetric:
+    """A metric plus exact first and second partial derivatives.
+
+    Parameters
+    ----------
+    metric, dmetric, ddmetric : callables of coords
+        Returning (d,d), (d,d,d) and (d,d,d,d) arrays respectively.
+    name : str
+        Used in error messages and test output.
+    """
+
+    def __init__(self, metric, dmetric, ddmetric, name: str = "<unnamed>"):
+        self.metric = metric
+        self.dmetric = dmetric
+        self.ddmetric = ddmetric
+        self.name = name
+
+    def __call__(self, coords) -> np.ndarray:
+        return self.metric(np.asarray(coords, dtype=float))
+
+    def derivs(self, coords) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(g, dg, ddg) at coords, all exact."""
+        c = np.asarray(coords, dtype=float)
+        return self.metric(c), self.dmetric(c), self.ddmetric(c)
+
+    def __repr__(self) -> str:
+        return f"ExactMetric({self.name})"
+
+
+# --------------------------------------------------------------------------
+# Flat
+# --------------------------------------------------------------------------
+
+
+def flat_metric(d: int = 4) -> ExactMetric:
+    """Minkowski; all derivatives vanish exactly."""
+    g0 = np.diag([-1.0] + [1.0] * (d - 1))
+
+    def metric(coords):
+        return g0.copy()
+
+    def dmetric(coords):
+        return np.zeros((d, d, d))
+
+    def ddmetric(coords):
+        return np.zeros((d, d, d, d))
+
+    return ExactMetric(metric, dmetric, ddmetric, name=f"flat(d={d})")
+
+
+# --------------------------------------------------------------------------
+# Schwarzschild
+# --------------------------------------------------------------------------
+
+
+def schwarzschild_exact(Rs: float = 1.0) -> ExactMetric:
+    """Schwarzschild in (t, r, theta, phi), exact derivatives.
+
+        ds^2 = -f dt^2 + f^{-1} dr^2 + r^2 dtheta^2 + r^2 sin^2(theta) dphi^2
+        f = 1 - Rs/r
+
+    Only r and theta appear. With f = 1 - Rs/r:
+
+        f'   = Rs/r^2
+        f''  = -2Rs/r^3
+        (1/f)'    = -f'/f^2
+        (1/f)''   = 2f'^2/f^3 - f''/f^2
+        (sin^2)'' wrt theta = 2(cos^2 - sin^2)
+
+    Note the sin^2(theta) in g_phiphi. An earlier version of this background
+    dropped it, and the metric was then not Einstein at all (R_{theta theta} =
+    R_{phi phi} = -1 instead of 0). See test_variations.py.
+    """
+    if Rs <= 0:
+        raise ValueError(f"Rs must be positive, got {Rs!r}")
+    d = 4
+
+    def _fs(r):
+        f = 1.0 - Rs / r
+        fp = Rs / r**2
+        fpp = -2.0 * Rs / r**3
+        # (1/f) and its derivatives
+        g1 = 1.0 / f
+        g1p = -fp / f**2
+        g1pp = 2.0 * fp**2 / f**3 - fpp / f**2
+        return f, fp, fpp, g1, g1p, g1pp
+
+    def metric(coords):
+        _, r, th, _ = coords
+        f = 1.0 - Rs / r
+        s = np.sin(th)
+        return np.diag([-f, 1.0 / f, r * r, r * r * s * s])
+
+    def dmetric(coords):
+        _, r, th, _ = coords
+        f, fp, fpp, g1, g1p, g1pp = _fs(r)
+        s, c = np.sin(th), np.cos(th)
+        out = np.zeros((d, d, d))  # out[sig, mu, nu]
+        # d_r g_{tt} = -(f') ; d_r g_{rr} = (1/f)'
+        out[1, 0, 0] = -fp
+        out[1, 1, 1] = g1p
+        # d_r g_{theta theta} = 2r ; d_r g_{phi phi} = 2r sin^2
+        out[1, 2, 2] = 2.0 * r
+        out[1, 3, 3] = 2.0 * r * s * s
+        # d_theta g_{phi phi} = 2 r^2 sin theta cos theta
+        out[2, 3, 3] = 2.0 * r * r * s * c
+        return out
+
+    def ddmetric(coords):
+        _, r, th, _ = coords
+        f, fp, fpp, g1, g1p, g1pp = _fs(r)
+        s, c = np.sin(th), np.cos(th)
+        out = np.zeros((d, d, d, d))  # out[sig, tau, mu, nu]
+        # d_r d_r g_{tt} = -f''
+        out[1, 1, 0, 0] = -fpp
+        # d_r d_r g_{rr} = (1/f)''
+        out[1, 1, 1, 1] = g1pp
+        # d_r d_r g_{theta theta} = 2
+        out[1, 1, 2, 2] = 2.0
+        # d_r d_r g_{phi phi} = 2 sin^2
+        out[1, 1, 3, 3] = 2.0 * s * s
+        # d_r d_theta g_{phi phi} = d_theta d_r g_{phi phi} = 4 r sin cos
+        out[1, 2, 3, 3] = 4.0 * r * s * c
+        out[2, 1, 3, 3] = 4.0 * r * s * c
+        # d_theta d_theta g_{phi phi} = 2 r^2 (cos^2 - sin^2)
+        out[2, 2, 3, 3] = 2.0 * r * r * (c * c - s * s)
+        return out
+
+    return ExactMetric(metric, dmetric, ddmetric, name=f"schwarzschild(Rs={Rs})")
+
+
+# --------------------------------------------------------------------------
+# FRW
+# --------------------------------------------------------------------------
+
+
+def frw_exact(a0: float = 1.0, H: float = 0.0, k: int = 0) -> ExactMetric:
+    """Flat FRW with a(t) = a0 + H t, exact derivatives.
+
+        ds^2 = -dt^2 + a(t)^2 (dx^2 + dy^2 + dz^2)
+
+    With a(t) = a0 + H t:
+
+        a' = H,  a'' = 0
+        d_t g_{ii} = 2 a H
+        d_t d_t g_{ii} = 2 H^2
+
+    Linear a(t) keeps the second derivative nonzero but simple, which is enough
+    to exercise the machinery without a second scale in the problem. For a
+    realistic background pass an a(t) with its own derivatives (see the note in
+    the docstring of `frw_exact_powerlaw`).
+    """
+    if a0 <= 0:
+        raise ValueError(f"a0 must be positive, got {a0!r}")
+    if k != 0:
+        raise NotImplementedError("only flat FRW (k=0) is implemented")
+    d = 4
+
+    def a_of(t):
+        return a0 + H * t
+
+    def metric(coords):
+        t = coords[0]
+        a = a_of(t)
+        return np.diag([-1.0, a * a, a * a, a * a])
+
+    def dmetric(coords):
+        t = coords[0]
+        a = a_of(t)
+        out = np.zeros((d, d, d))
+        for i in (1, 2, 3):
+            out[0, i, i] = 2.0 * a * H
+        return out
+
+    def ddmetric(coords):
+        out = np.zeros((d, d, d, d))
+        for i in (1, 2, 3):
+            out[0, 0, i, i] = 2.0 * H * H
+        return out
+
+    return ExactMetric(metric, dmetric, ddmetric, name=f"frw(a0={a0}, H={H})")
+
+
+def frw_exact_powerlaw(a0: float = 1.0, n: float = 0.5, t0: float = 1.0) -> ExactMetric:
+    """Flat FRW with a(t) = a0 (t/t0)^n, the matter/radiation form.
+
+    a' = n a / t,  a'' = n(n-1) a / t^2.
+
+    Provided because a genuinely curved second derivative is a better test of
+    the exact layer than the linear case.
+    """
+    if a0 <= 0 or t0 <= 0:
+        raise ValueError("a0 and t0 must be positive")
+    d = 4
+
+    def a_of(t):
+        return a0 * (t / t0) ** n
+
+    def a_derivs(t):
+        a = a_of(t)
+        ap = n * a / t
+        app = n * (n - 1.0) * a / (t * t)
+        return a, ap, app
+
+    def metric(coords):
+        a, _, _ = a_derivs(coords[0])
+        return np.diag([-1.0, a * a, a * a, a * a])
+
+    def dmetric(coords):
+        a, ap, _ = a_derivs(coords[0])
+        out = np.zeros((d, d, d))
+        for i in (1, 2, 3):
+            out[0, i, i] = 2.0 * a * ap
+        return out
+
+    def ddmetric(coords):
+        a, ap, app = a_derivs(coords[0])
+        out = np.zeros((d, d, d, d))
+        for i in (1, 2, 3):
+            out[0, 0, i, i] = 2.0 * (ap * ap + a * app)
+        return out
+
+    return ExactMetric(metric, dmetric, ddmetric, name=f"frw_pl(n={n})")
+
+
+# --------------------------------------------------------------------------
+# Exact curvature from exact metric derivatives
+# --------------------------------------------------------------------------
+
+
+def christoffel_exact(em: ExactMetric, coords) -> tuple[np.ndarray, np.ndarray]:
+    """Gamma and dGamma from exact metric derivatives. No step size anywhere.
+
+    Gamma^lam_{mu nu} = (1/2) g^{lam s}(d_mu g_{s nu} + d_nu g_{s mu} - d_s g_{mu nu})
+    d_sig Gamma^lam_{mu nu} = (1/2)[ dg_inv * (...) + g^{lam s} d_sig(...) ]
+
+    Parameters
+    ----------
+    em : ExactMetric
+    coords : (d,) array
+
+    Returns
+    -------
+    (gamma, dgamma) with gamma[lam, mu, nu] and dgamma[sig, lam, mu, nu].
+    """
+    g, dg, ddg = em.derivs(coords)
+    g_inv = np.linalg.inv(g)
+    d = g.shape[0]
+
+    # dg_inv[sig] = -g^{-1} (d_sig g) g^{-1}
+    dg_inv = np.stack([-g_inv @ dg[sig] @ g_inv for sig in range(d)])
+
+    gamma = np.zeros((d, d, d))
+    for lam in range(d):
+        for mu in range(d):
+            for nu in range(d):
+                acc = 0.0
+                for s in range(d):
+                    acc += g_inv[lam, s] * (dg[mu, s, nu] + dg[nu, s, mu] - dg[s, mu, nu])
+                gamma[lam, mu, nu] = 0.5 * acc
+
+    dgamma = np.zeros((d, d, d, d))
+    for sig in range(d):
+        for lam in range(d):
+            for mu in range(d):
+                for nu in range(d):
+                    acc = 0.0
+                    for s in range(d):
+                        acc += dg_inv[sig][lam, s] * (
+                            dg[mu, s, nu] + dg[nu, s, mu] - dg[s, mu, nu]
+                        )
+                        acc += g_inv[lam, s] * (
+                            ddg[sig, mu, s, nu]
+                            + ddg[sig, nu, s, mu]
+                            - ddg[sig, s, mu, nu]
+                        )
+                    dgamma[sig, lam, mu, nu] = 0.5 * acc
+    return gamma, dgamma
+
+
+def dchristoffel_exact(em: ExactMetric, coords) -> np.ndarray:
+    """d_sig Gamma^lam_{mu nu} alone."""
+    return christoffel_exact(em, coords)[1]
+
+
+def riemann_exact(em: ExactMetric, coords) -> np.ndarray:
+    """R^rho_{sigma mu nu} from exact derivatives."""
+    gamma, dgamma = christoffel_exact(em, coords)
+    g = em.metric(coords)
+    d = g.shape[0]
+    R = np.zeros((d, d, d, d))
+    for rho in range(d):
+        for sig in range(d):
+            for mu in range(d):
+                for nu in range(d):
+                    acc = dgamma[mu, rho, sig, nu] - dgamma[nu, rho, sig, mu]
+                    for tau in range(d):
+                        acc += gamma[rho, mu, tau] * gamma[tau, sig, nu]
+                        acc -= gamma[rho, nu, tau] * gamma[tau, sig, mu]
+                    R[rho, sig, mu, nu] = acc
+    return R
+
+
+def ricci_exact(em: ExactMetric, coords) -> np.ndarray:
+    """R_{sigma nu} = R^rho_{sigma rho nu}."""
+    return np.einsum("rsrn->sn", riemann_exact(em, coords))
+
+
+def ricci_scalar_exact(em: ExactMetric, coords) -> float:
+    """R = g^{sigma nu} R_{sigma nu}. Note: not np.trace(R)."""
+    g = em.metric(coords)
+    return float(np.einsum("sn,sn->", np.linalg.inv(g), ricci_exact(em, coords)))
+
+
+# --------------------------------------------------------------------------
+# Cross-check against finite differences
+# --------------------------------------------------------------------------
+
+def check_against_fd(em: ExactMetric, coords, h: float | None = None) -> dict:
+    """Compare exact dGamma against a Richardson-extrapolated FD estimate.
+
+    This is the guard that catches a wrong hand-derived derivative. It is
+    deliberately NOT a test of the exact layer against itself: the FD estimate
+    is built from the metric alone, so it shares no algebra with the exact
+    derivative.
+
+    Returns a dict of relative discrepancies. A background whose exact
+    derivatives are right will agree to roughly the FD's own accuracy, which is
+    ~1e-7 for a single differencing at an optimally scaled step.
+    """
+    g, _, _ = em.derivs(coords)
+    d = g.shape[0]
+    if h is None:
+        # Scale the step to the local curvature length, which is the only way
+        # FD is meaningful across backgrounds with different scales.
+        R = abs(ricci_scalar_exact(em, coords))
+        h = 1e-4 if R < 1e-12 else min(1e-2, max(1e-6, 1e-3 / np.sqrt(R)))
+
+    def gamma_fd(p, step):
+        g_p = em.metric(p)
+        g_inv_p = np.linalg.inv(g_p)
+        dg_p = np.stack([
+            (em.metric(p + step * np.eye(d)[sig]) - em.metric(p - step * np.eye(d)[sig]))
+            / (2.0 * step)
+            for sig in range(d)
+        ])
+        gam = np.zeros((d, d, d))
+        for lam in range(d):
+            for mu in range(d):
+                for nu in range(d):
+                    acc = 0.0
+                    for s in range(d):
+                        acc += g_inv_p[lam, s] * (
+                            dg_p[mu, s, nu] + dg_p[nu, s, mu] - dg_p[s, mu, nu]
+                        )
+                    gam[lam, mu, nu] = 0.5 * acc
+        return gam
+
+    def dgamma_fd(step):
+        out = np.zeros((d, d, d, d))
+        for sig in range(d):
+            e = step * np.eye(d)[sig]
+            out[sig] = (gamma_fd(coords + e, step) - gamma_fd(coords - e, step)) / (2.0 * step)
+        return out
+
+    # Richardson: (4 D(h/2) - D(h)) / 3 cancels the O(h^2) term.
+    fd = (4.0 * dgamma_fd(h / 2.0) - dgamma_fd(h)) / 3.0
+    exact = dchristoffel_exact(em, coords)
+
+    scale = max(float(np.max(np.abs(exact))), 1e-30)
+    return {
+        "h": h,
+        "max_abs_diff": float(np.max(np.abs(fd - exact))),
+        "rel_diff": float(np.max(np.abs(fd - exact)) / scale),
+        "fd_scale": scale,
+    }

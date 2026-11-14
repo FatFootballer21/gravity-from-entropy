@@ -43,6 +43,7 @@ docs/validation.md     results of the three validation gates
 PLAN.md                remaining work, in order, with pass conditions
 gfe/metric.py          Lorentzian metric, connection, curvature
 gfe/forms.py           0/1/2-form sectors, induced metrics, flattening
+gfe/derivatives.py     exact metric derivatives + curvature
 gfe/calculus.py        covariant/exterior/codifferential operators on n-forms
 gfe/matter.py          Dirac-Kahler field -> induced metric, theta sectors
 gfe/variations.py      modified field equations (Eq. 66-68), beta <-> G_N

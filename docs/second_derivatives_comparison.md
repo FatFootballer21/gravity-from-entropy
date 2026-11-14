@@ -226,3 +226,55 @@ the cost of gate A staying red and of shipping a solver whose curvature accuracy
 is undocumented. I would not recommend it, because the exact layer for Schwarzschild
 and FRW is genuinely small, and doing it first means every later number is
 trustworthy.
+---
+
+## Addendum: what the analytic layer actually delivered
+
+The decision above was to make analytic derivatives primary. That is now
+implemented in `gfe/derivatives.py`, with the Eq. (68) inputs assembled by
+`gfe.variations.second_derivs_of_gfield`.
+
+| Quantity | FD route | Exact route |
+|---|---|---|
+| Schwarzschild `max|R_{μν}|` | ~1e-8 | **5e-17** |
+| Schwarzschild `R` | ~1e-8 | **1e-18** |
+| Flat-space Riemann | ~1e-9 | **exactly 0** |
+| FRW `R` vs `6(Ḣ+2H²)` | ~1e-6 | **1e-12** |
+
+### Two new traps found while writing the tests
+
+**T.1 — the Kretschmann contraction double counts.** `R` is stored as a full
+4×4×4×4 array carrying *both* index orderings (`R_abcd` and `R_bacd` are both
+present, with opposite signs), not compressed to `a<b`. A naive
+`einsum("abcd,abcd->")` therefore counts every independent component **four
+times** and returns `K/4` — twice from the `(ab)` slot and twice from `(cd)`.
+Dividing by 4 recovers `48 Rs²/r⁶` exactly. This looked like a broken Riemann
+tensor.
+
+**T.2 — `1/r` is not harmonic in Schwarzschild.** It is harmonic for the *flat*
+Laplacian, and I assumed that carried over. It does not:
+
+    □(1/r) = −Rs / r⁴      (not 0)
+    □(r)   = 2/r − Rs/r²   (note the minus on the Rs term)
+
+Both derived symbolically. They now serve as exact closed-form tests of the
+connection terms, and they are the sharpest check in the suite precisely because
+they would fail for any wrong `Γ^λ_{μν}∂_λ f` term.
+
+### Accuracy budget of the remaining differencing
+
+The G-field is defined implicitly by Eq. (60), so under the exact scheme the
+*direction* derivative of `G` is still a central difference. Measured optimum:
+
+| `h` | rel error, `□(1/r)` at `r = 3` | at `r = 8` |
+|---|---|---|
+| 1e-3 | 1.2e-06 | 6.3e-07 |
+| **1e-4** | **1.0e-07** | 1.2e-06 |
+| 1e-5 | 7.8e-06 | 2.5e-04 |
+| 1e-6 | 3.0e-04 | 2.4e-02 |
+
+`_step_scale` uses `1e-4` where the Ricci scalar vanishes and `1e-2/√|R|`
+otherwise. Note the error is *not* uniform in `r` even for one `h`: quantities
+that are themselves differences of large terms lose relative accuracy at large
+`r`. Tolerances in the tests are set to what the method delivers, not to the
+arithmetic ideal.
