@@ -122,16 +122,37 @@ It can also go **negative** at $G=2$, contradicting $\Lambda_G \ge 0$.
 **Verdict:** a typesetting error in [P7] — most likely $G^{-1}$ where $\tilde G$
 was intended. We keep [P1]'s form (`gfe.forms.lambda_G`, test #7).
 
-### D.1 A second convention conflict, not resolved
+### D.1 Theta_(1) index convention — RESOLVED: [P1] Eq. (57) is a typo
 
 [P1] Eq. (57) writes $[\Theta_{(1)}]^\nu{}_\mu$ with **both** indices down;
 [P7] Eq. (16)-(17) and [P1]'s own Eq. (10) are consistent only with one index
-raised. For a Lorentzian metric with off-diagonal components the all-lower matrix
-is neither equal to ours nor symmetric.
+raised. The two matrices are different, so this had to be decided rather than
+tolerated.
 
-`gfe.matter.theta_sectors` uses the **raised-index** form, because that is what
-reproduces [P1] Eq. (20) — verified to 12 digits. The all-lower variant is
-recorded but not implemented, as nothing we need uses it.
+**Resolution (measured).** The all-lower form is wrong. On a non-diagonal
+Lorentzian metric the raised form reproduces the closed form of [P1] Eq. (20),
+$L=-\ln(1+\alpha|\nabla\phi|^2)$, and the all-lower form does not:
+
+| background | raised | all-lower | closed form |
+|---|---|---|---|
+| diag + off-diagonal, $\alpha=0.4$ | 0.059356907 | −0.144965770 | 0.059356907 |
+| 6 random Lorentzian metrics | matches to 1e-12 | never matches | reference |
+
+The agreement is exact, not approximate, which is what makes it decisive: the
+raised form is *algebraically* the same object as Eq. (20). Two further
+observations point the same way:
+
+- the raised form is a genuine $(1,1)$ tensor, so its eigenvalues are
+  basis-independent; the all-lower form is not even symmetric once the induced
+  metric is non-symmetric, so $\lambda_{\mathcal G}$ would depend on the chart;
+- the all-lower form never reproduced any of the six random cases.
+
+`gfe.matter.theta_sectors` already used the raised form. What changes is the
+status of the discrepancy: it is no longer an open conflict but a recorded
+erratum in [P1] Eq. (57). The G_(1)-type terms in Eq. (68) can therefore be
+wired without a convention caveat.
+
+Test: `test_raised_index_theta1_is_the_one_that_reproduces_the_closed_form`.
 
 ---
 

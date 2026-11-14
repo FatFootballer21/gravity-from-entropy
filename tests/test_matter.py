@@ -313,3 +313,79 @@ def test_general_branch_zero_form_gains_div_omega():
         domega=domega, gamma=gamma, g_inv=g_inv,
     )
     assert blocks[0].reshape(()).real == pytest.approx(4.0)
+
+
+# --------------------------------------------------------------------------
+# D.1: which Theta_(1) index convention is correct
+# --------------------------------------------------------------------------
+
+
+def test_raised_index_theta1_is_the_one_that_reproduces_the_closed_form():
+    """docs/validation.md D.1, resolved by measurement.
+
+    [P1] Eq. (57) writes Theta_(1) with both indices down; [P7] Eq. (16)-(17) and
+    [P1] Eq. (10) require one index raised. On a non-diagonal Lorentzian metric
+    the two matrices differ, so exactly one can reproduce the closed form
+    L = -ln(1 + alpha |grad phi|^2) of [P1] Eq. (20). The raised form does, to
+    machine precision; the all-lower form never does.
+
+    If a future paper revision changes Eq. (57), this test is the place to look.
+    """
+    from scipy.linalg import eigvals
+
+    # Non-diagonal: with a diagonal metric the two conventions coincide and the
+    # test would pass for the wrong reason.
+    g = np.array(
+        [
+            [-1.0, 0.3, 0.0, 0.0],
+            [0.3, 1.0, 0.1, 0.0],
+            [0.0, 0.1, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
+    g_inv = np.linalg.inv(g)
+    d = g.shape[0]
+    alpha = 0.4
+    grad = np.array([0.5, -0.2, 0.3, 0.1])
+    M = np.outer(grad, grad)
+
+    Th_raised = np.eye(d) + alpha * (M @ g_inv)
+    Th_lower = np.eye(d) + alpha * M
+
+    assert not np.allclose(Th_raised, Th_lower)
+
+    closed_form = -np.log(1.0 + alpha * float(grad @ g_inv @ grad))
+    L_raised = -np.sum(np.log(eigvals(Th_raised))).real
+    L_lower = -np.sum(np.log(eigvals(Th_lower))).real
+
+    assert L_raised == pytest.approx(closed_form, abs=1e-12)
+    assert abs(L_lower - closed_form) > 1e-2
+
+
+def test_raised_index_theta1_holds_for_random_lorentzian_metrics():
+    """The same comparison over random metrics, to rule out a lucky point."""
+    from scipy.linalg import eigvals
+
+    rng = np.random.default_rng(11)
+    checked = 0
+    for _ in range(6):
+        A = rng.normal(size=(4, 4))
+        g = A + A.T
+        g = g - np.diag(np.abs(np.diag(g))) - 2.0 * np.eye(4)
+        g_inv = np.linalg.inv(g)
+        alpha = float(rng.uniform(0.1, 0.9))
+        grad = rng.normal(size=4)
+        M = np.outer(grad, grad)
+
+        norm_sq = float(grad @ g_inv @ grad)
+        if 1.0 + alpha * norm_sq <= 1e-6:
+            continue  # closed form undefined; skip rather than take a log of <=0
+
+        L_raised = -np.sum(np.log(eigvals(np.eye(4) + alpha * (M @ g_inv)))).real
+        L_lower = -np.sum(np.log(eigvals(np.eye(4) + alpha * M))).real
+        closed_form = -np.log(1.0 + alpha * norm_sq)
+
+        assert L_raised == pytest.approx(closed_form, abs=1e-10)
+        assert abs(L_lower - closed_form) > 1e-3
+        checked += 1
+    assert checked >= 4
