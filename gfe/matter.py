@@ -53,6 +53,13 @@ from __future__ import annotations
 
 import numpy as np
 
+from .calculus import (
+    codifferential_1form,
+    codifferential_2form,
+    covariant_derivative_1form,
+    exterior_derivative_1form,
+)
+
 __all__ = [
     "warmup_induced_metric",
     "dirac_kahler_field",
@@ -61,6 +68,7 @@ __all__ = [
     "curvature_blocks",
     "theta_sectors",
     "dressed_current",
+    "dressed_current_rank_one",
     "matter_equation_splitting",
 ]
 
@@ -133,8 +141,11 @@ def matter_blocks(
     ricci_scalar: float = 0.0,
     omega: np.ndarray | None = None,
     zeta: np.ndarray | None = None,
-    grad_omega_div: np.ndarray | None = None,
-    d_omega: np.ndarray | None = None,
+    dphi: np.ndarray | None = None,
+    domega: np.ndarray | None = None,
+    dzeta: np.ndarray | None = None,
+    gamma: np.ndarray | None = None,
+    g_inv: np.ndarray | None = None,
 ) -> dict:
     """The three matter-deformation blocks M_(n).
 
@@ -146,18 +157,30 @@ def matter_blocks(
 
     "No scalar bilinear appears directly in the two-form block" — a consequence
     of form degree, not of an assumption that the Riemann tensor vanishes.
+    This branch is fully verified against [P1] Eq. 20.
 
-    For the general Dirac-Kahler field, the one-form block picks up the
-    cross terms from D|Phi> = -div(omega) + (dphi - div zeta) + d(omega), and
-    the two-form block gains d(omega) (x) d(omega). Those require the caller to
-    supply the derived quantities; see ``general=True`` usage below.
+    For the general Dirac-Kahler field, D|Phi> contributes ([P1] Eq. 32)
+
+        0-form: delta omega         = -div omega
+        1-form: d phi - delta zeta
+        2-form: d omega
+
+    and the degree-preserving products give
+
+        M_(0) = U|phi|^2 + |delta omega|^2
+        M_(1) = (dphi - delta zeta) (x) conj(dphi - delta zeta)
+        M_(2) = (d omega) (x) conj(d omega)
+
+    The general branch needs ``gamma`` and ``g_inv`` to build the codifferential;
+    see gfe.calculus.
 
     Parameters
     ----------
-    phi, grad_phi : the scalar and its gradient.
+    phi, grad_phi : the scalar and its covariant gradient.
     m_sq, xi, ricci_scalar :  U = m^2 + xi R.
     omega, zeta : optional one-form and two-form components.
-    grad_omega_div, d_omega : precomputed div(omega) and d(omega), if omega given.
+    dphi, domega, dzeta : partial derivatives, needed for the general branch.
+    gamma, g_inv : connection data, from gfe.calculus.christoffel_from_metric.
 
     Returns
     -------
@@ -168,32 +191,77 @@ def matter_blocks(
     U = m_sq + xi * ricci_scalar
 
     if omega is None and zeta is None:
-        # Pure scalar: Eq. (14).
+        # Pure scalar: [2611.09737] Eq. (14). Verified against [P1] Eq. 20.
         M0 = np.array([[U * abs(phi) ** 2]], dtype=complex)
         M1 = np.outer(np.conj(grad_phi), grad_phi)
         M2 = np.zeros((d, d, d, d), dtype=complex)
         return {0: M0, 1: M1, 2: M2}
 
-    if grad_omega_div is None or d_omega is None:
-        raise ValueError(
-            "for a general Dirac-Kahler field, supply grad_omega_div and d_omega "
-            "(the D|Phi> components); see [2611.09737] Eq. 13 and [P1] Eq. 32"
+    missing = [
+        name
+        for name, val in (
+            ("dphi", dphi),
+            ("domega", domega),
+            ("gamma", gamma),
+            ("g_inv", g_inv),
         )
-    # D|Phi> = (-div omega) + (dphi - div zeta)_mu + (d omega)_{mu nu}
-    alpha1 = grad_phi - _div_zeta(zeta, d) if zeta is not None else grad_phi
-    alpha1 = np.asarray(alpha1, dtype=complex)
+        if val is None
+    ]
+    if missing:
+        raise ValueError(
+            "the general Dirac-Kahler branch needs " + ", ".join(missing) + "; "
+            "see gfe.calculus for building gamma and g_inv"
+        )
 
-    M0s = U * abs(phi) ** 2 + abs(grad_omega_div) ** 2
-    M0 = np.array([[M0s]], dtype=complex)
-    M1 = np.outer(np.conj(alpha1), alpha1)
-    # Two-form block from (d omega)^{mu nu}: degree-preserving product.
-    M2 = np.einsum("mn,rs->mnrs", np.conj(d_omega), d_omega)
+    dphi_arr = np.asarray(dphi, dtype=complex)
+    domega_arr = np.asarray(domega, dtype=complex)
+
+    # 0-form block of D|Phi>: delta omega.
+    zero_form = codifferential_1form(
+        _raise_1form(np.asarray(omega), g_inv),
+        _d_raised_1form(domega_arr, np.asarray(omega), gamma, g_inv, d),
+        gamma,
+    )
+
+    # 1-form block of D|Phi>: d phi - delta zeta.
+    one_form = _raise_1form(dphi_arr, g_inv).astype(complex)
+    if zeta is not None:
+        if dzeta is None:
+            raise ValueError("zeta given but dzeta is None")
+        one_form = one_form - codifferential_2form(
+            np.asarray(zeta), np.asarray(dzeta), gamma, g_inv
+        )
+
+    # 2-form block of D|Phi>: d omega.
+    two_form = exterior_derivative_1form(np.asarray(omega), domega_arr)
+
+    M0 = np.array([[U * abs(phi) ** 2 + abs(zero_form) ** 2]], dtype=complex)
+    M1 = np.outer(np.conj(one_form), one_form)
+    M2 = np.einsum("mn,rs->mnrs", np.conj(two_form), two_form)
     return {0: M0, 1: M1, 2: M2}
 
 
-def _div_zeta(zeta: np.ndarray, d: int) -> np.ndarray:
-    """Raise one index on the 2-form and trace. Placeholder for the derivative."""
-    return np.zeros(d, dtype=complex)
+def _raise_1form(J: np.ndarray, g_inv: np.ndarray) -> np.ndarray:
+    """J^mu = g^{mu nu} J_nu."""
+    return np.asarray(g_inv, dtype=float) @ np.asarray(J, dtype=complex)
+
+
+def _d_raised_1form(
+    dJ: np.ndarray,
+    J: np.ndarray,
+    gamma: np.ndarray,
+    g_inv: np.ndarray,
+    d: int,
+) -> np.ndarray:
+    """d_mu J^nu for J^nu = g^{nu lam} J_lam.
+
+    Because the metric is compatible, d_mu J^nu = g^{nu lam} nabla_mu J_lam.
+    """
+    nabla_J = covariant_derivative_1form(np.asarray(J), np.asarray(dJ), gamma)
+    out = np.empty((d, d), dtype=complex)
+    for mu in range(d):
+        out[mu] = np.asarray(g_inv, dtype=float) @ nabla_J[mu]
+    return out
 
 
 # --------------------------------------------------------------------------

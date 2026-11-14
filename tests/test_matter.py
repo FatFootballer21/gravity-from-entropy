@@ -232,3 +232,84 @@ def test_warmup_metric_still_available():
     grad = np.array([0.0, 0.5, 0.0, 0.0])
     G = warmup_induced_metric(g, grad, 0.2)
     assert np.allclose(G, g + 0.2 * np.outer(grad, grad))
+
+
+# --------------------------------------------------------------------------
+# The general Dirac-Kahler branch, now wired to the real codifferential
+# --------------------------------------------------------------------------
+
+
+def test_general_branch_requires_derivative_data():
+    """The general branch must refuse to guess at gamma/g_inv rather than stub."""
+    z = np.zeros((4, 4), dtype=complex)
+    z[0, 1] = 1.0
+    z[1, 0] = -1.0
+    with pytest.raises(ValueError, match="needs dphi, domega, gamma, g_inv"):
+        matter_blocks(1.0 + 0j, np.ones(4), omega=np.ones(4), zeta=z)
+
+
+def test_general_branch_with_flat_connection_reduces_to_scalar():
+    """With omega = zeta = 0 supplied explicitly the blocks must match Eq. 14."""
+    d = 3
+    gamma = np.zeros((d, d, d))
+    g_inv = np.eye(d)
+    grad = np.array([0.0, 0.3, -0.2])
+    dphi = grad.copy()
+
+    pure = matter_blocks(1.0 + 0j, grad)
+
+    # Explicitly pass a vanishing one-form and two-form; D|Phi> then equals d(phi)
+    # in the one-form slot, so M_(1) must be identical.
+    general = matter_blocks(
+        1.0 + 0j,
+        grad,
+        omega=np.zeros(d),
+        zeta=None,
+        dphi=dphi,
+        domega=np.zeros((d, d)),
+        gamma=gamma,
+        g_inv=g_inv,
+    )
+    assert np.allclose(general[1], pure[1])
+    assert np.allclose(general[0], pure[0])
+
+
+def test_general_branch_two_form_block_from_d_omega():
+    """M_(2) = (d omega) x conj(d omega); zero iff omega is closed."""
+    d = 3
+    gamma = np.zeros((d, d, d))
+    g_inv = np.eye(d)
+    omega = np.array([1.0, 2.0, 3.0], dtype=complex)
+
+    # A closed one-form (constant) gives a vanishing two-form block.
+    blocks_closed = matter_blocks(
+        0.0 + 0j, np.zeros(d), omega=omega, dphi=np.zeros(d),
+        domega=np.zeros((d, d)), gamma=gamma, g_inv=g_inv,
+    )
+    assert np.allclose(blocks_closed[2], 0.0)
+
+    # A non-closed one-form gives a nonzero block.
+    domega = np.zeros((d, d), dtype=complex)
+    domega[0, 1] = 1.0
+    blocks_open = matter_blocks(
+        0.0 + 0j, np.zeros(d), omega=omega, dphi=np.zeros(d),
+        domega=domega, gamma=gamma, g_inv=g_inv,
+    )
+    assert np.max(np.abs(blocks_open[2])) > 0.0
+
+
+def test_general_branch_zero_form_gains_div_omega():
+    """M_(0) picks up |delta omega|^2 once a one-form is present."""
+    d = 3
+    gamma = np.zeros((d, d, d))
+    g_inv = np.eye(d)
+    omega = np.array([1.0, 0.0, 0.0], dtype=complex)
+    # d_0 omega_0 = 2 => div omega = 2 => delta omega = -2
+    domega = np.zeros((d, d), dtype=complex)
+    domega[0, 0] = 2.0
+
+    blocks = matter_blocks(
+        0.0 + 0j, np.zeros(d), omega=omega, dphi=np.zeros(d),
+        domega=domega, gamma=gamma, g_inv=g_inv,
+    )
+    assert blocks[0].reshape(()).real == pytest.approx(4.0)

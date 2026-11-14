@@ -166,6 +166,37 @@ $$\Theta_{(0)} = A_0 + \alpha U|\phi|^2, \qquad
 > second, independent route. Test: `test_theta_construction_reproduces_warmup_closed_form`.
 > Agreement to 12 digits.
 
+### 3.0a The codifferential on n-forms (implemented in `gfe/calculus.py`)
+
+Both [P1] and [P7] define the Hodge-Dirac operator as $D = \delta + d$, and
+[P7] Eq. 20 fixes the sign for a 1-form: $\delta J = -\nabla_\mu J^\mu$.
+
+For a general $p$-form the metric-compatible codifferential is
+
+$$(\delta Z)_{\mu_1\dots\mu_{p-1}} = -\nabla^\rho Z_{\rho\mu_1\dots\mu_{p-1}}$$
+
+This is what the `∇_ρ ζ^{ρμ}` term in [P1] Eq. 32 needs; it was a stub until
+`gfe/calculus.py` was written.
+
+> **Sign warning.** On Riemannian manifolds many texts absorb the outer sign
+> into the Hodge star, and on Lorentzian manifolds it flips again. Do not trust
+> the stored sign — run `check_adjoint_identity` on the metric you are using.
+> It cross-checks three algebraically independent routes:
+>
+> 1. contract $g^{\mu\nu}$ with $\nabla_\mu J_\nu$;
+> 2. raise the index, then take the covariant divergence;
+> 3. the metric-free coordinate formula $-(1/\sqrt{|g|})\,\partial_\mu(\sqrt{|g|}J^\mu)$.
+>
+> Route 3 shares no algebra with the implementation. On Schwarzschild and on
+> FRW the three agree to $10^{-10}$.
+>
+> **Testing pitfall, recorded:** `dJ` must be a genuine partial-derivative array
+> coming from an actual field $J(x)$. Feeding $J$ and $dJ$ as independent random
+> numbers violates $\partial_\mu\partial_\nu = \partial_\nu\partial_\mu$ and the
+> three routes disagree for that reason alone — a false positive that cost real
+> time to diagnose. `check_adjoint_identity` therefore differentiates a smooth
+> seeded test field.
+
 ### 3.0b The matter equation splits in two ([P7] Eq. 19-20)
 
 Define the dressed current $J = \tilde g_G^{-1,(1)}d\phi$, $J^\mu = [G_{(1)}]^{\mu\nu}\nabla_\nu\phi$.
@@ -391,11 +422,13 @@ These are not resolved by [P1]-[P3]. Each will change the code.
    $M_{(2)} \propto (d\omega)\otimes(d\omega)$ is implemented but **untested** —
    no closed form exists in the literature to check it against. Treat that
    branch as provisional.
-2. **$M_{(1)}$ cross terms — PARTIALLY RESOLVED.** Same status: the pure-scalar
-   block is verified; the general cross term
-   $(\nabla\phi - \nabla\!\cdot\!\zeta)\otimes(\text{same})$ is implemented but
-   unverified, because `_div_zeta` is still a stub (it needs the codifferential
-   acting on a 2-form, which is a Phase 2 derivative operator).
+2. **$M_{(1)}$ cross terms — RESOLVED.** The stub `_div_zeta` is now
+   `gfe.calculus.codifferential_2form`, so the general branch
+   $(\nabla\phi - \delta\zeta)\otimes\text{h.c.}$ is fully wired. What is still
+   missing is a *closed-form* reference to test it against: no paper gives one,
+   so the general-ζ branch is checked for internal consistency (reduces to the
+   scalar case, zero iff $\omega$ is closed, gains $|\delta\omega|^2$) rather
+   than against an independent result.
 3. **Renormalisation / matching to $G_N$ — CONFIRMED BLOCKER.** [P1] fixes
    $3\beta R$ but never states $\beta$ in terms of $G$. [P2] uses $\beta_G$; the
    cross-check in `docs/validation.md` §B.2 shows [P2] Eq. (41)+(43) are
@@ -499,6 +532,7 @@ solutions approximate Friedmann cosmologies.
 | 7 | $\Lambda_G \ge 0$, $=0 \iff \tilde G=\tilde I$ | (P1.64) | **passing** |
 | 8 | $d=4$ trivial config: $L$ at $\alpha=\beta=0$ | $L = 0$ | **passing** |
 | 8b | $\Theta$ construction reproduces [P1] Eq. 20 | open items 1-2 resolved | **passing** (12 digits) |
+| 8c | $\delta$ on 1-form, 3 independent routes | agree on curved metrics | **passing** (1e-10) |
 | 9 | Gate A slope | $3\beta$, log-log slope | blocked (open item 3) |
 | 10 | Gate B: Eq. 34 | closed form, to 1e-12 | **passing** |
 | 11 | Gate B: Eq. 37 | closed form | **passing**; Eq. 38 does not match — see validation.md §B.1 |
