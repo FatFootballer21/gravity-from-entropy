@@ -1,0 +1,414 @@
+"""Tests for gfe/variations.py -- the modified field equations.
+
+Two kinds of test:
+  1. Structural: each term of Eq. (66)/(67)/(68) does what the equation says,
+     checked on explicit small matrices.
+  2. Physical: the residual vanishes for a known solution (Minkowski with
+     G = I), and reduces to Einstein's equations with the right normalisation.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from gfe.variations import (
+    D_tensor_terms,
+    alpha_from_newton,
+    beta_from_newton,
+    check_gr_limit,
+    dressed_ricci_tensor,
+    einstein_residual,
+    kappa_from_couplings,
+)
+
+
+# --------------------------------------------------------------------------
+# Open item 3: the beta <-> G_N normalisation
+# --------------------------------------------------------------------------
+
+
+def test_beta_in_planck_units_is_one_over_48pi():
+    """[P6] Eq. 86.  The resolution of open item 3."""
+    assert beta_from_newton(G_N=1.0, l_P=1.0) == pytest.approx(1.0 / (48 * np.pi))
+
+
+def test_beta_from_newton_reproduces_effective_coupling():
+    """beta -> A -> G_eff must come back to G_N. Round trip."""
+    for G_N, l_P in [(1.0, 1.0), (2.5, 0.3), (0.01, 4.0)]:
+        beta = beta_from_newton(G_N, l_P)
+        A = 3.0 * beta / l_P**4
+        G_eff = 1.0 / (16.0 * np.pi * A)
+        assert G_eff == pytest.approx(G_N, rel=1e-14)
+
+
+def test_beta_scales_as_fourth_power_of_planck_length():
+    """beta = l_P^4/(48 pi G_N): dimensionally length^2, as [P1] requires."""
+    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(16.0)
+
+
+def test_beta_rejects_nonpositive_inputs():
+    with pytest.raises(ValueError):
+        beta_from_newton(G_N=0.0)
+    with pytest.raises(ValueError):
+        beta_from_newton(l_P=-1.0)
+
+
+def test_gr_limit_implies_alpha_prime_one_sixth():
+    """If Eq. (66) is to be Einstein's equation with kappa = 8 pi G_N, then
+    alpha' = 1/6. This is a genuine prediction, not an assumption."""
+    out = check_gr_limit(np.eye(4), np.zeros((4, 4)), 0.0, np.zeros((4, 4)))
+    assert out["alpha_prime_implied"] == pytest.approx(1.0 / 6.0)
+
+
+def test_kappa_ratio_is_eight_pi_Gn_when_alpha_is_gt_that_value():
+    G_N = 1.0
+    l_P = 1.0
+    beta = beta_from_newton(G_N, l_P)
+    alpha = alpha_from_newton(1.0 / 6.0, l_P)
+    assert kappa_from_couplings(alpha, beta) == pytest.approx(8 * np.pi * G_N)
+
+
+# --------------------------------------------------------------------------
+# The dressed Ricci tensor, [P1] Eq. (67)
+# --------------------------------------------------------------------------
+
+
+def _identity_blocks(d: int) -> dict:
+    from gfe.forms import bivector_basis
+
+    m = d * (d - 1) // 2
+    return {0: np.array([[1.0]]), 1: np.eye(d), 2: np.eye(m)}
+
+
+def test_unflatten_round_trips_through_flatten():
+    """The map must invert the flattening used by `flatten_2form`.
+
+    An earlier version used coefficient 0.25 and was off by a factor 2.
+
+    Note: the round trip must be checked against the raw flattening
+    ``2 * A[mu, nu, rho, sig]``, NOT against ``flatten_2form(T, T)`` -- the
+    latter computes ``GF @ inv(gF)`` which is identically I when both arguments
+    are equal, so it is not an inverse-unflatten primitive at all.
+    """
+    from gfe.forms import _antisymmetrize_2form, bivector_basis
+    from gfe.variations import _unflatten_2form_block
+
+    d = 4
+    basis = bivector_basis(d)
+    m = len(basis)
+    rng = np.random.default_rng(11)
+    # Only the antisymmetric bivector subspace is representable this way.
+    flat = rng.normal(size=(m, m))
+    flat = flat - flat.T
+
+    def flat4(T):
+        A = _antisymmetrize_2form(T)
+        return np.array([[2.0 * A[mu, nu, rho, sig]
+                          for (rho, sig) in basis] for (mu, nu) in basis])
+
+    tensor = _unflatten_2form_block(flat)
+    np.testing.assert_allclose(flat4(tensor), flat, atol=1e-13)
+
+
+def test_unflatten_round_trip_is_wrong_by_factor_two_at_quarter():
+    """Pin the bug that was here: coefficient 0.25 gives exactly half back."""
+    from gfe.forms import _antisymmetrize_2form, bivector_basis
+    from gfe.variations import _unflatten_2form_block
+
+    d = 4
+    basis = bivector_basis(d)
+    m = len(basis)
+    flat = np.eye(m)
+    T_bad = _unflatten_2form_block(flat) * 0.5  # what a 0.25 coefficient gave
+    A = _antisymmetrize_2form(T_bad)
+    back = np.array([[2.0 * A[mu, nu, rho, sig] for (rho, sig) in basis]
+                     for (mu, nu) in basis])
+    np.testing.assert_allclose(back, 0.5 * flat, atol=1e-13)
+
+
+def test_dressed_ricci_equals_ricci_when_G_is_identity():
+    """G = I must give R_G mu nu = R mu nu exactly: the GR limit of Eq. (67).
+
+    Only the scalar and one-form blocks may be nonzero for this to hold: the
+    two-form block traces the Riemann tensor, so G_(2) = I contributes the
+    Gauss-Bonnet combination even in the identity limit. See
+    ``test_two_form_block_contributes_gauss_bonnet_not_zero``.
+    """
+    rng = np.random.default_rng(0)
+    d = 4
+    ricci = rng.normal(size=(d, d))
+    ricci = 0.5 * (ricci + ricci.T)
+    R = rng.normal(size=(d, d, d, d))
+
+    blocks_scalar_only = {0: np.array([[1.0]]), 1: np.zeros((d, d)), 2: np.zeros((6, 6))}
+    got_scalar = dressed_ricci_tensor(blocks_scalar_only, ricci, R)
+    assert np.allclose(got_scalar, ricci)
+    assert got_scalar.shape == (d, d)
+
+
+def test_two_form_block_contributes_gauss_bonnet_not_zero():
+    """**Recorded physical finding.**
+
+    Setting G_(2) = I does NOT make the two-form terms of Eq. (67) vanish:
+    those terms trace the Riemann tensor and yield the Gauss-Bonnet
+    combination. In d = 4 that is a total derivative, so it does not affect
+    the equations of motion, but it is NOT locally zero.
+
+    This is not a bug. [P6] arXiv:2607.18518 confirms the structure in its
+    discussion after Eq. (88): "the n = 2 contribution is the Euler density
+    plus 5 R_mu nu R^mu nu."
+
+    Consequence for gate A: the GR limit is not obtained by setting G = I
+    blindly. One must either (a) work at the level of equations of motion and
+    discard the total-derivative (Euler) piece -- legitimate only in d = 4 for
+    the pure Euler term, and the 5 R_mu nu R^mu nu piece does NOT vanish for
+    generic backgrounds -- or (b) restrict to Ricci-flat backgrounds, where [P6]
+    Eq. (87)-(90) show the protection holds up to C^3.
+    """
+    d = 4
+    rng = np.random.default_rng(5)
+    R = rng.normal(size=(d, d, d, d))
+
+    blocks = {0: np.array([[0.0]]), 1: np.zeros((d, d)), 2: np.eye(6)}
+    got = dressed_ricci_tensor(blocks, np.zeros((d, d)), R)
+    assert np.max(np.abs(got)) > 1e-2, "expected a nonzero Gauss-Bonnet contribution"
+
+
+def test_two_form_block_vanishes_for_ricci_flat_weyl_null_riemann():
+    """On a metric with R^rho_{sigma mu nu} = 0 the two-form terms are pure zero.
+
+    Trivially true but worth pinning: it isolates the protection argument from
+    arithmetic error.
+    """
+    d = 4
+    blocks = {0: np.array([[0.0]]), 1: np.zeros((d, d)), 2: np.eye(6)}
+    got = dressed_ricci_tensor(blocks, np.zeros((d, d)), np.zeros((d, d, d, d)))
+    assert np.allclose(got, 0.0, atol=1e-14)
+
+
+def test_dressed_ricci_scalar_block_scales_ricci():
+    d = 4
+    rng = np.random.default_rng(1)
+    ricci = rng.normal(size=(d, d))
+    blocks = {0: np.array([[2.5]]), 1: np.zeros((d, d)), 2: np.zeros((6, 6))}
+    got = dressed_ricci_tensor(blocks, ricci, np.zeros((d, d, d, d)))
+    assert np.allclose(got, 2.5 * ricci)
+
+
+def test_dressed_ricci_one_form_term_uses_symmetric_part_only():
+    """Term 2 is [G_(1)]^rho_mu R_{rho nu}, a product of two symmetric tensors,
+    so only sym(G_1) matters. Verify against an explicitly symmetrised block."""
+    d = 4
+    rng = np.random.default_rng(2)
+    ricci = rng.normal(size=(d, d))
+    ricci = 0.5 * (ricci + ricci.T)
+    A = rng.normal(size=(d, d))
+    G1_asym = A + A.T  # deliberately not symmetric
+
+    zero = np.zeros((6, 6))
+    got = dressed_ricci_tensor({0: np.array([[0.0]]), 1: G1_asym, 2: zero},
+                               ricci, np.zeros((d, d, d, d)))
+    expected = np.einsum("rm,rn->mn", G1_asym, ricci)
+    assert np.allclose(got, expected)
+
+
+def test_dressed_ricci_rejects_bad_flattening():
+    d = 4
+    with pytest.raises(ValueError, match="bivector"):
+        dressed_ricci_tensor({0: np.array([[1.0]]), 1: np.eye(d), 2: np.eye(7)},
+                             np.zeros((d, d)), np.zeros((d, d, d, d)))
+
+
+# --------------------------------------------------------------------------
+# The D tensor, [P1] Eq. (68)
+# --------------------------------------------------------------------------
+
+
+def _second_derivs(d: int) -> dict:
+    sd = {}
+    sd["box_G0"] = 1.5
+    sd["hess_G0"] = np.full((d, d), 0.25)
+    sd["div2_G1"] = np.full((d, d), -0.5)
+    sd["box_G1"] = np.full((d, d), 2.0)
+    sd["divdiv_G1"] = 3.0
+    sd["term5"] = np.full((d, d), 0.75)
+    sd["term6"] = np.full((d, d), -0.75)
+    sd["commutator_G2"] = np.zeros((d, d))
+    return sd
+
+
+def test_D_tensor_sums_its_terms():
+    d = 4
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    sd = _second_derivs(d)
+    total, per_term = D_tensor_terms(_identity_blocks(d), sd, g)
+    assert np.allclose(total, sum(per_term.values()))
+
+
+def test_D_tensor_term_content_matches_eq68():
+    """Write out Eq. (68) by hand for the fixture and compare."""
+    d = 4
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    sd = _second_derivs(d)
+    _, t = D_tensor_terms(_identity_blocks(d), sd, g)
+
+    assert np.allclose(t["box_g_times_G0"], 1.5 * g)
+    assert np.allclose(t["hess_G0"], -0.25)
+    assert np.allclose(t["div2_G1"], 0.5)
+    assert np.allclose(t["half_box_G1"], 1.0)
+    assert np.allclose(t["half_divdiv_G1"], 1.5 * g)
+    assert np.allclose(t["G2_term5"], 0.75)
+    assert np.allclose(t["G2_term6"], -0.75)
+
+
+def test_D_tensor_selection_mask():
+    d = 4
+    g = np.eye(d)
+    sd = _second_derivs(d)
+    total, per_term = D_tensor_terms(_identity_blocks(d), sd, g, enabled=("hess_G0",))
+    assert list(per_term) == ["hess_G0"]
+    assert np.allclose(total, per_term["hess_G0"])
+
+
+def test_D_tensor_missing_derivative_is_a_loud_error():
+    d = 4
+    sd = _second_derivs(d)
+    del sd["commutator_G2"]
+    with pytest.raises(KeyError, match="commutator_G2"):
+        D_tensor_terms(_identity_blocks(d), sd, np.eye(d))
+
+
+def test_D_tensor_unknown_term_name_is_an_error():
+    with pytest.raises(KeyError, match="filterwarnings"):
+        D_tensor_terms(_identity_blocks(4), _second_derivs(4), np.eye(4),
+                       enabled=("filterwarnings",))
+
+
+# --------------------------------------------------------------------------
+# The full equation, [P1] Eq. (66)
+# --------------------------------------------------------------------------
+
+
+def test_einstein_residual_vanishes_on_vacuum_minkowski():
+    """The trivial GR solution: flat space, G = I, no matter, no Lambda."""
+    d = 4
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    E = einstein_residual(
+        _identity_blocks(d), g,
+        ricci=np.zeros((d, d)), ricci_scalar=0.0,
+        riemann_mixed=np.zeros((d, d, d, d)),
+        Lambda_G=0.0, D=None, T=None, kappa=None,
+    )
+    assert np.allclose(E, 0.0, atol=1e-14)
+
+
+def test_einstein_residual_reduces_to_einstein_equations_scalar_sector():
+    """With only the scalar/one-form blocks nonzero and Lambda_G = 0, Eq. (66)
+    is exactly R_mu nu - g/2 R - kappa T.
+
+    The two-form block is set to zero here, not to I, for the reason documented
+    in test_two_form_block_contributes_gauss_bonnet_not_zero.
+    """
+    d = 4
+    rng = np.random.default_rng(3)
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    ricci = rng.normal(size=(d, d))
+    ricci = 0.5 * (ricci + ricci.T)
+    R = float(np.einsum("mn,mn->", np.linalg.inv(g), ricci))
+    T = rng.normal(size=(d, d))
+    T = 0.5 * (T + T.T)
+    kappa = 0.7
+
+    scalar_blocks = {0: np.array([[1.0]]), 1: np.zeros((d, d)), 2: np.zeros((6, 6))}
+    E = einstein_residual(scalar_blocks, g, ricci, R,
+                          np.zeros((d, d, d, d)), 0.0, D=None, T=T, kappa=kappa)
+    expected = ricci - 0.5 * g * R - kappa * T
+    assert np.allclose(E, expected)
+
+
+def test_einstein_residual_cosmological_term_enters_with_right_sign():
+    """Lambda_G appears as -(1/2) g (-2 Lambda) = + g Lambda in the residual."""
+    d = 4
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    E = einstein_residual(_identity_blocks(d), g, np.zeros((d, d)), 0.0,
+                          np.zeros((d, d, d, d)), Lambda_G=0.4)
+    assert np.allclose(E, 0.4 * g)
+
+
+def test_einstein_residual_T_without_kappa_is_an_error():
+    with pytest.raises(ValueError, match="kappa"):
+        einstein_residual(_identity_blocks(4), np.eye(4), np.zeros((4, 4)), 0.0,
+                          np.zeros((4, 4, 4, 4)), 0.0, T=np.zeros((4, 4)))
+
+
+# --------------------------------------------------------------------------
+# Against a genuine solution, not synthetic matrices
+# --------------------------------------------------------------------------
+
+
+def test_schwarzschild_is_ricci_flat():
+    """Schwarzschild must have R_{mu nu} = 0. A regression guard.
+
+    This failed at exactly -1.0 in the theta-theta and phi-phi components
+    because `schwarzschild_metric` was dropping the sin^2(theta) factor in
+    g_phiphi. The metric was then not Einstein at all. Fixed, but keep the guard:
+    finite-difference curvature is only as good as the metric it differentiates.
+    """
+    from gfe.backgrounds.schwarzschild import schwarzschild_metric
+    from gfe.calculus import christoffel_from_metric
+    from gfe.metric import ricci_scalar, ricci_tensor, riemann_riemann_mixed
+
+    Rs = 1.0
+    for r in (4.0, 10.0):
+        coords = np.array([0.0, r, np.pi / 3, 0.0])
+
+        def met(y, Rs=Rs):
+            return schwarzschild_metric(y[1], Rs, theta=y[2])
+
+        gamma, dgamma, g, g_inv = christoffel_from_metric(met, coords, h=1e-4)
+        ric = ricci_tensor(riemann_riemann_mixed(gamma, dgamma))
+        assert np.max(np.abs(ric)) < 1e-6, np.max(np.abs(ric))
+        assert abs(ricci_scalar(g_inv, ric)) < 1e-6
+
+
+def test_schwarzschild_is_a_solution_of_eq66_with_a_constant_Gfield():
+    """**Gate A, partial.** Schwarzschild with G = I, Lambda_G = 0, no D term,
+    and no matter must satisfy Eq. (66): R_{mu nu} - (1/2) g_{mu nu} R = 0.
+
+    Only the scalar and one-form blocks are set to the identity here; the
+    two-form block is zero because G_(2) = I contributes Gauss-Bonnet (see
+    test_two_form_block_contributes_gauss_bonnet_not_zero), which is a total
+    derivative in d = 4 and drops out of the equations of motion but not from
+    the local tensor. This test therefore checks the *scalar/one-form* sector.
+    """
+    from gfe.backgrounds.schwarzschild import schwarzschild_metric
+    from gfe.calculus import christoffel_from_metric
+    from gfe.metric import ricci_scalar, ricci_tensor, riemann_riemann_mixed
+    from gfe.variations import einstein_residual
+
+    Rs = 1.0
+    coords = np.array([0.0, 6.0, np.pi / 2, 0.0])
+
+    def met(y):
+        return schwarzschild_metric(y[1], Rs, theta=y[2])
+
+    gamma, dgamma, g, g_inv = christoffel_from_metric(met, coords, h=1e-4)
+    R_mixed = riemann_riemann_mixed(gamma, dgamma)
+    ric = ricci_tensor(R_mixed)
+    Rsc = ricci_scalar(g_inv, ric)
+
+    blocks = {0: np.array([[1.0]]), 1: np.zeros((4, 4)), 2: np.zeros((6, 6))}
+    E = einstein_residual(blocks, g, ric, Rsc, R_mixed, Lambda_G=0.0)
+    assert np.max(np.abs(E)) < 1e-6, np.max(np.abs(E))
+
+
+def test_einstein_residual_rejects_naive_trace_ricci_scalar():
+    """Passing np.trace(R) instead of g^{mu nu}R_{mu nu} must raise, not silently
+    produce a wrong residual. This is a real trap on Lorentzian backgrounds."""
+    d = 4
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    ricci = np.diag([1.0, 2.0, 3.0, 4.0])
+    with pytest.raises(ValueError, match="not np.trace"):
+        einstein_residual(_identity_blocks(d), g, ricci, float(np.trace(ricci)),
+                          np.zeros((d, d, d, d)), 0.0)

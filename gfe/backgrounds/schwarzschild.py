@@ -11,16 +11,20 @@ import numpy as np
 __all__ = ["schwarzschild_metric", "riemann_components_p2", "delta_bivector_eigs"]
 
 
-def schwarzschild_metric(r: float, Rs: float) -> np.ndarray:
+def schwarzschild_metric(r: float, Rs: float, theta: float = np.pi / 2) -> np.ndarray:
     """ds^2 = -(1 - Rs/r) dt^2 + (1 - Rs/r)^{-1} dr^2 + r^2 dOmega^2  ([P2] Eq. 28).
 
     Returns the covariant metric in (t, r, theta, phi) coordinates.
+
+    The angular part is r^2 dOmega^2 = r^2 dtheta^2 + r^2 sin^2(theta) dphi^2, so
+    g_phiphi = r^2 sin^2(theta). Dropping the sin^2 factor (as an earlier version
+    of this function did) breaks R_{theta theta} = R_{phi phi} = 0 by exactly
+    -1 for r in geometric units, and the metric is then not Einstein at all.
+    Verified by ``test_schwarzschild_is_ricci_flat``.
     """
     f = 1.0 - Rs / r
     nr = 1.0 / f
-    return np.diag([-f, nr, r**2, r**2 * np.sin(0.0) ** 2 + r**2]) if False else np.diag(
-        [-f, nr, r**2, r**2]
-    )
+    return np.diag([-f, nr, r**2, r**2 * np.sin(theta) ** 2])
 
 
 def riemann_components_p2(r: float, Rs: float) -> dict:

@@ -499,6 +499,96 @@ solutions approximate Friedmann cosmologies.
 
 ---
 
+## 8b. Open item 3 RESOLVED: beta <-> G_N normalisation
+
+For a long time the coefficient checks of gates A and B were blocked because
+three conventions for $\beta$ were in circulation ([P1] `3 beta R`,
+[P2] $\beta_G$, [P4] $\beta = 1/2$). [P6] arXiv:2607.18518 settles it.
+
+Eq. 82-83: $A = 3\beta/\ell_P^4$ and $G_{\text{eff}} = 1/(16\pi A) =
+\ell_P^4/(48\pi\beta)$. Matching $G_{\text{eff}} = G_N$ ([P6] Eq. 85) gives
+
+$$\beta = \frac{\ell_P^4}{48\pi G_N}.$$
+
+In Planck units ($\ell_P^2 = G_N = 1$) this is $\beta = 1/(48\pi)$, which is
+what [P6] Eq. 86 prints as "$\beta = \ell_P^2/(48\pi)$" — the same equation,
+written where $\ell_P^2 = G_N = 1$.
+
+[P8] arXiv:2609.03082 Eq. 3 independently fixes the *dimension*:
+$\beta = \beta'\ell_P^2$ with $\beta'$ dimensionless, i.e. $[\beta] =
+\text{length}^2$. Since $\ell_P^4/G_N$ has dimensions of length$^2$ when
+$\hbar = c = 1$, the two statements agree. The dimensionless coefficient is
+
+$$\beta' = \frac{1}{48\pi}.$$
+
+### A sharp consequence: alpha' is not free
+
+$\kappa = \alpha/\beta$ ([P1] Eq. 66) and the Einstein limit needs
+$\kappa = 8\pi G_N$. With $\alpha = \alpha'\ell_P^4$ and the $\beta$ above,
+
+$$8\pi G_N = \frac{\alpha'\ell_P^4}{\ell_P^4/(48\pi G_N)} = 48\pi G_N\alpha'
+\quad\Longrightarrow\quad \alpha' = \frac{1}{6}.$$
+
+So if Eq. (66) is to reproduce Newtonian gravity with the standard
+normalisation, $\alpha' = 1/6$ is **forced**, not chosen.
+`gfe.variations.check_gr_limit` reports this. Worth watching: none of the papers
+states $\alpha' = 1/6$ explicitly, so either it is assumed implicit in their
+units or there is a residual factor to find. Recorded as an open question, not a
+contradiction.
+
+---
+
+## 8c. Three findings from implementing Eq. (66)-(68)
+
+### C.1 $G_{(2)} = I$ is NOT the general-relativity limit
+
+The naive expectation is that $\tilde G = \tilde I$ recovers GR. It does for
+the scalar and one-form blocks, but **not** for the two-form block: terms 3 and 4
+of Eq. (67) trace the Riemann tensor, so $G_{(2)} = I$ contributes the
+Gauss-Bonnet combination. Direct check: with a random Riemann tensor and
+$G_{(2)} = I$, `dressed_ricci_tensor` returns entries of order 1.
+
+This is not a bug. [P6] confirms it after its Eq. (88): "the $n = 2$
+contribution is the Euler density plus $5R_{\mu\nu}R^{\mu\nu}$." In $d = 4$ the
+Euler density is a total derivative and drops out of the equations of motion,
+but $5R_{\mu\nu}R^{\mu\nu}$ does not vanish on a generic background.
+
+**Consequence for gate A:** the GR limit must be taken either (a) at the level of
+equations of motion with the Euler piece discarded, or (b) on Ricci-flat
+backgrounds, where [P6] Eq. (87)-(90) show protection holds through quadratic
+curvature order and $C^3$ is the first possible correction. Test
+`test_two_form_block_contributes_gauss_bonnet_not_zero` pins this.
+
+### C.2 A factor-2 error in the bivector unflattening
+
+`gfe.forms.flatten_2form` builds `flat[i,j] = 2 * A[mu,nu,rho,sig]` on the
+antisymmetrised tensor. Inverting that needs coefficient **0.5**; the first
+version of `_unflatten_2form_block` used 0.25 and was wrong by a factor 2 in
+every two-form term of Eq. (67). Caught by a round-trip test — which then had to
+be written against the *raw* flattening, because `flatten_2form(T, T)` computes
+`GF @ inv(gF)` and is identically `I` for equal arguments, so it silently hides
+the error rather than exposing it.
+
+### C.3 `schwarzschild_metric` was not Einstein
+
+Independent of the field equations: the angular part was $r^2(d\theta^2 +
+d\phi^2)$, missing the $\sin^2\theta$ in $g_{\phi\phi}$. The Ricci tensor then
+came out with exactly $-1$ in the $\theta\theta$ and $\phi\phi$ entries instead
+of 0. Fixed; `test_schwarzschild_is_ricci_flat` is the guard. The lesson generalises:
+finite-difference curvature is only as good as the metric it differentiates, so
+every new background needs a Ricci-flatness or known-curvature check before any
+gate test is trusted.
+
+### C.4 Lorentzian trap: $R \ne \operatorname{tr} R_{\mu\nu}$
+
+On a Lorentzian metric $R = g^{\mu\nu}R_{\mu\nu}$, and $g^{00} = -1$ flips the
+time component, so the contracted value differs from `np.trace(R)`. A test that
+passed `np.trace` produced a residual wrong only along the diagonal — easy to
+misread as a bug in the trace term of Eq. (66). `einstein_residual` now raises if
+the supplied scalar disagrees with the metric contraction.
+
+---
+
 ## 9. Numerical strategy
 
 - **Matrices need not be symmetric.** Use `scipy.linalg.eigvals` for the general
@@ -533,7 +623,11 @@ solutions approximate Friedmann cosmologies.
 | 8 | $d=4$ trivial config: $L$ at $\alpha=\beta=0$ | $L = 0$ | **passing** |
 | 8b | $\Theta$ construction reproduces [P1] Eq. 20 | open items 1-2 resolved | **passing** (12 digits) |
 | 8c | $\delta$ on 1-form, 3 independent routes | agree on curved metrics | **passing** (1e-10) |
-| 9 | Gate A slope | $3\beta$, log-log slope | blocked (open item 3) |
+| 8d | codifferential on 2-form | matches an explicit 2-term ``nabla`` | **passing** |
+| 8e | general Dirac-Kahler branch | reduces to scalar case; $M_{(2)}=0$ iff $\omega$ closed | **passing** (consistency only) |
+| 9 | Gate A slope | $3\beta$, log-log slope | **unblocked** (open item 3 resolved), not yet run |
+| 9b | `schwarzschild_metric` is Ricci-flat | $|R_{\mu\nu}| < 10^{-6}$ | **passing** (was failing: missing $\sin^2\theta$) |
+| 9c | Schwarzschild solves Eq. 66, $G$=const | scalar/one-form sector only | **passing** |
 | 10 | Gate B: Eq. 34 | closed form, to 1e-12 | **passing** |
 | 11 | Gate B: Eq. 37 | closed form | **passing**; Eq. 38 does not match — see validation.md §B.1 |
 | 12 | Gate C: FRW $\to$ Friedmann | convergence in $\alpha,\beta$ | not started |
