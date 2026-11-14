@@ -14,12 +14,15 @@ import sympy as sp
 
 from gfe.derivatives import (
     frw_exact_powerlaw,
+    ricci_exact,
     ricci_scalar_exact,
+    riemann_exact,
     schwarzschild_exact,
 )
 from gfe.jet import (
     Jet,
     constant,
+    curvature_jet,
     det,
     einsum_deriv,
     exp,
@@ -424,3 +427,123 @@ def test_second_derivative_of_ricci_on_power_law_frw_is_not_half():
     em = frw_exact_powerlaw(1.0, 2 / 3.0, 1.0)
     R = ricci_scalar_jet(curvature_jet(em, np.array([2.0, 0.2, -0.1, 0.4])))
     assert R.ddf[0, 0] == pytest.approx(0.5, abs=1e-8)
+
+
+# --------------------------------------------------------------------------
+# Theta blocks as jets
+# --------------------------------------------------------------------------
+
+
+def _theta_reference(em, pt, alpha, beta, k):
+    """Theta_(k) from the value-level block, for comparison."""
+    from gfe.matter import matter_blocks, theta_sectors
+
+    g = em.metric(pt)
+    g_inv = np.linalg.inv(g)
+    curv = {
+        0: ricci_scalar_exact(em, pt),
+        1: ricci_exact(em, pt),
+        2: riemann_exact(em, pt),
+    }
+    mb = matter_blocks(0.0, np.zeros(4), m_sq=0.0, ricci_scalar=curv[0])
+    return theta_sectors(g, g_inv, mb, curv, alpha, beta)[k]
+
+
+def _theta_jet(em, pt, alpha, beta):
+    from gfe.jet import _jet_matrix, constant, form_metric_jet, theta_jets
+
+    d = 4
+    curv = curvature_jet(em, pt)
+    matter = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d))),
+        2: _jet_matrix(np.zeros((d, d, d, d))),
+    }
+    return theta_jets(curv, matter, alpha, beta)
+
+
+@pytest.mark.parametrize(
+    "make,point",
+    [
+        (lambda: schwarzschild_exact(1.0), (0.0, 4.0, 1.1, 0.3)),
+        (lambda: frw_exact_powerlaw(1.0, 2 / 3.0, 1.0), (2.0, 0.2, -0.1, 0.4)),
+    ],
+)
+def test_theta_jets_match_the_value_level_blocks(make, point):
+    em = make()
+    pt = np.array(point)
+    alpha, beta = 1.0, 1.0 / (48 * np.pi)
+    J = _theta_jet(em, pt, alpha, beta)
+    for k in (0, 1, 2):
+        assert np.max(np.abs(J[k].f - _theta_reference(em, pt, alpha, beta, k))) < 1e-12
+
+
+@pytest.mark.parametrize(
+    "make,point",
+    [
+        (lambda: schwarzschild_exact(1.0), (0.0, 4.0, 1.1, 0.3)),
+        (lambda: frw_exact_powerlaw(1.0, 2 / 3.0, 1.0), (2.0, 0.2, -0.1, 0.4)),
+    ],
+)
+def test_theta_jets_first_and_second_derivatives(make, point):
+    """d Theta and d^2 Theta against finite differences of the value-level block.
+
+    This is the PLAN.md 1.1b pass condition at the level of Theta itself: the
+    jets must reproduce a Richardson-differenced Theta with no step-dependence
+    left in the answer.
+    """
+    em = make()
+    pt = np.array(point)
+    alpha, beta = 1.0, 1.0 / (48 * np.pi)
+    J = _theta_jet(em, pt, alpha, beta)
+
+    h = 1e-4
+    for k in (0, 1, 2):
+        for a in range(4):
+            e = h * np.eye(4)[a]
+            num = (
+                _theta_reference(em, pt + e, alpha, beta, k)
+                - _theta_reference(em, pt - e, alpha, beta, k)
+            ) / (2 * h)
+            scale = max(np.max(np.abs(num)), 1.0)
+            assert np.max(np.abs(J[k].df[a] - num)) / scale < 1e-6, (k, a)
+
+        for a in range(4):
+            for b in range(4):
+                ea, eb = h * np.eye(4)[a], h * np.eye(4)[b]
+                num = (
+                    _theta_reference(em, pt + ea + eb, alpha, beta, k)
+                    - _theta_reference(em, pt + ea - eb, alpha, beta, k)
+                    - _theta_reference(em, pt - ea + eb, alpha, beta, k)
+                    + _theta_reference(em, pt - ea - eb, alpha, beta, k)
+                ) / (4 * h * h)
+                scale = max(np.max(np.abs(num)), 1.0)
+                assert np.max(np.abs(J[k].ddf[a, b] - num)) / scale < 1e-5, (k, a, b)
+
+
+def test_theta_two_derivative_respects_a_position_dependent_form_metric():
+    """Regression: g_(2) varies with position, so its inverse must be differentiated.
+
+    flatten_2form returns GF . gF^{-1}, and gF is built from g_(2). Holding
+    gF^{-1} fixed left the VALUE exact and the derivative wrong by O(1) along
+    every direction where g_(2) varies -- the radial direction on Schwarzschild
+    and time on FRW. The symptom is a sector-2 derivative off by a fixed amount
+    at every step size, which reads like a convention disagreement.
+    """
+    from gfe.metric import default_form_metric
+
+    em = schwarzschild_exact(1.0)
+    p1, p2 = np.array([0.0, 4.0, 1.1, 0.3]), np.array([0.0, 4.5, 1.1, 0.3])
+    g2a = default_form_metric(np.linalg.inv(em.metric(p1)))
+    g2b = default_form_metric(np.linalg.inv(em.metric(p2)))
+    assert np.max(np.abs(g2a - g2b)) > 1e-3
+
+    alpha, beta = 1.0, 1.0 / (48 * np.pi)
+    J = _theta_jet(em, p1, alpha, beta)
+    h = 1e-5
+    e = h * np.eye(4)[1]
+    num = (
+        _theta_reference(em, p1 + e, alpha, beta, 2)
+        - _theta_reference(em, p1 - e, alpha, beta, 2)
+    ) / (2 * h)
+    assert np.max(np.abs(J[2].df[1] - num)) < 1e-7

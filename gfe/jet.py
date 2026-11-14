@@ -489,7 +489,11 @@ def curvature_jet(em, coords) -> dict:
 
     Returns a dict of jets:
         "g", "g_inv" : metric and its inverse
-        "riemann"    : R^rho_{sigma mu nu}, as an object array of scalar jets
+        "riemann"    : R_{rho sigma mu nu} (ALL LOWER indices), as an object
+                       array of scalar jets, matching
+                       gfe.derivatives.riemann_exact. It is not the raised
+                       form: contracting the first and third indices gives
+                       R_{sigma nu} with no metric factor.
         "d"          : dimension
 
     plus ``ricci_tensor_jet``/``ricci_scalar_jet`` accessors built on top.
@@ -584,7 +588,12 @@ def curvature_jet(em, coords) -> dict:
 
 
 def ricci_tensor_jet(curv: dict) -> Jet:
-    """R_{sigma nu} = R^rho_{sigma rho nu} as a jet."""
+    """R_{sigma nu} = R^rho_{sigma rho nu} = R_{rho sigma rho nu} as a jet.
+
+    The Riemann stored here has all indices lowered, so the contraction is a
+    plain sum over the first and third indices with no metric factor. This
+    mirrors gfe.derivatives.ricci_exact exactly.
+    """
     d = curv["d"]
     out = np.empty((d, d), dtype=object)
     for sig in range(d):
@@ -613,68 +622,6 @@ def ricci_scalar_jet(curv: dict) -> Jet:
             part = _entry(gij, sig, nu) * _entry(Ricci, sig, nu)
             acc = part if acc is None else acc + part
     return acc
-
-
-def _christoffel_hessian(
-    em, g, dg, ddg, dddg, sig, lam, mu, nu, ddddg=None
-) -> np.ndarray:
-    """d_sig d_tau Gamma^lam_{mu nu} for all tau.
-
-    With `ddddg` omitted: returns a (d,) array.
-    With `ddddg` supplied: returns the (d,d) array d_p d_sig d_tau Gamma as
-    well, which is what the Riemann tensor's own derivative needs, and hence
-    d^2 R and d^2 Theta.
-
-    The Christoffel symbol is
-
-        Gamma^lam_{mu nu} = 1/2 g^{lam s} A_{s mu nu},
-        A_{s mu nu} = dg_{mu,s,nu} + dg_{nu,s,mu} - dg_{s,mu,nu}
-
-    Differentiating twice in (sig, tau) gives three kinds of term:
-
-        (iii) 1/2 g^{lam s}  d_sig d_tau A      <- needs dddg
-        (ii)  1/2 (d_tau g^{lam s}) d_sig A + (sig <-> tau)   <- needs dg, ddg
-        (i)   1/2 (d_sig d_tau g^{lam s}) A     <- needs ddg
-
-    All three are written out. Term (iii) alone is NOT sufficient: it gets
-    Gamma right for the pure-r entries and wrong by a factor elsewhere.
-    """
-    d = np.asarray(g).shape[0]
-    gin = np.asarray(g, dtype=float)
-    g_inv = np.linalg.inv(gin)
-    dg = np.asarray(dg, dtype=float)      # [a, s, b] = d_a g_{s b}
-    ddg = np.asarray(ddg, dtype=float)    # [a, b, s, c]
-    dddg = np.asarray(dddg, dtype=float)  # [a, b, c, s, e]
-
-    dginv = np.stack([-g_inv @ dg[a] @ g_inv for a in range(d)])
-    d2ginv = np.zeros((d, d, d, d))
-    for a in range(d):
-        for b in range(d):
-            d2ginv[a, b] = (
-                g_inv @ dg[a] @ g_inv @ dg[b] @ g_inv
-                + g_inv @ dg[b] @ g_inv @ dg[a] @ g_inv
-                - g_inv @ ddg[a, b] @ g_inv
-            )
-
-    def A(s, m, n):
-        return dg[m, s, n] + dg[n, s, m] - dg[s, m, n]
-
-    def dA(a, s, m, n):
-        return ddg[a, m, s, n] + ddg[a, n, s, m] - ddg[a, s, m, n]
-
-    def d2A(a, b, s, m, n):
-        return dddg[a, b, m, s, n] + dddg[a, b, n, s, m] - dddg[a, b, s, m, n]
-
-    out = np.zeros(d)
-    for tau in range(d):
-        acc = 0.0
-        for s in range(d):
-            acc += g_inv[lam, s] * d2A(sig, tau, s, mu, nu)
-            acc += dginv[tau, lam, s] * dA(sig, s, mu, nu)
-            acc += dginv[sig, lam, s] * dA(tau, s, mu, nu)
-            acc += d2ginv[sig, tau, lam, s] * A(s, mu, nu)
-        out[tau] = 0.5 * acc
-    return out
 
 
 def _jet_from_object_array(arr) -> Jet:
@@ -720,3 +667,161 @@ def _gradient_of_jet_matrix(j: Jet) -> list:
     """
     d = j.d
     return [Jet(j.df[mu], j.ddf[mu], np.zeros((d, d) + j.shape)) for mu in range(d)]
+
+
+def _jet_matrix(arr, d: int | None = None) -> Jet:
+    """Build a matrix jet from a (d,d) array of scalar jets or plain numbers.
+
+    Plain numbers are lifted to constant jets so the same call site handles a
+    trivial (zero) matter block and a genuine jet-valued one.
+    """
+    arr = np.asarray(arr, dtype=object)
+
+    if d is None:
+        probe = arr.flat[0]
+        d = probe.d if isinstance(probe, Jet) else arr.ndim
+
+    lifted = np.empty(arr.shape, dtype=object)
+    for idx in np.ndindex(arr.shape):
+        value = arr[idx]
+        lifted[idx] = value if isinstance(value, Jet) else constant(float(value), d)
+    return _jet_from_object_array(lifted)
+
+
+def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict:
+    """Theta_(n) as matrix jets, with exact first and second derivatives.
+
+    Mirrors ``gfe.matter.theta_sectors`` block for block, but carries
+    derivatives. Theta is pure algebra in the curvature and the metric, so
+    building it out of jets gives d Theta and d^2 Theta at no cost beyond the
+    curvature derivatives that ``curvature_jet`` already produces.
+
+    Every metric factor is taken from the JET, never from its value. That is
+    not cosmetic: g^{-1} and g_(2) both depend on the coordinates on FRW and on
+    Schwarzschild, and using their values makes the derivative exact in the
+    directions where the metric happens to be constant and wrong by O(1)
+    elsewhere -- the failure mode that looks like a convention bug.
+
+    Parameters
+    ----------
+    curv : dict from ``curvature_jet``
+    matter_jets : dict with keys 0, 1, 2 mapping to a scalar jet, a matrix jet
+        and a 4-tensor jet respectively (the M-tilde blocks). Pass constant
+        zero jets for the pure-curvature check.
+    alpha, beta : couplings
+
+    Returns
+    -------
+    dict with keys 0, 1, 2 mapping to matrix jets.
+    """
+    d = curv["d"]
+    gij = curv["g_inv"]
+    g2j = form_metric_jet(gij)
+
+    Th0 = (constant(1.0, d) - beta * ricci_scalar_jet(curv)) + alpha * matter_jets[0]
+    Th1 = (np.eye(d) - beta * (ricci_tensor_jet(curv) @ gij)) + alpha * (
+        matter_jets[1] @ gij
+    )
+    Th2_cov = g2j - beta * curv["riemann_jet"]
+    if matter_jets.get(2) is not None:
+        Th2_cov = Th2_cov + alpha * matter_jets[2]
+
+    return {0: Th0, 1: Th1, 2: flatten_2form_jet(g2j, Th2_cov)}
+
+
+def _jet_matrix(arr, d: int | None = None) -> Jet:
+    """Build a matrix jet from a (d,d) array of scalar jets or plain numbers.
+
+    Plain numbers are lifted to constant jets so the same call site handles a
+    trivial (zero) matter block and a genuine jet-valued one.
+    """
+    arr = np.asarray(arr, dtype=object)
+
+    if d is None:
+        probe = arr.flat[0]
+        d = probe.d if isinstance(probe, Jet) else arr.ndim
+
+    lifted = np.empty(arr.shape, dtype=object)
+    for idx in np.ndindex(arr.shape):
+        value = arr[idx]
+        lifted[idx] = value if isinstance(value, Jet) else constant(float(value), d)
+    return _jet_from_object_array(lifted)
+
+
+def _antisym_2form_jet(j: Jet) -> Jet:
+    """Antisymmetrise a 4-tensor jet in both slot pairs, as _antisymmetrize_2form does.
+
+    Linear in the entries, so it acts on the value and every derivative level
+    identically. Applied explicitly rather than relying on the block already
+    being antisymmetric: the raw Riemann and the g2 - beta R combination are
+    both only antisymmetric in exact arithmetic.
+    """
+    from .forms import _antisymmetrize_2form
+
+    return Jet(
+        _antisymmetrize_2form(j.f),
+        np.stack([_antisymmetrize_2form(j.df[a]) for a in range(j.d)]),
+        np.stack([[_antisymmetrize_2form(j.ddf[a, b]) for b in range(j.d)]
+                  for a in range(j.d)]),
+    )
+
+
+def _entry4(j: Jet, a, b, c, e) -> Jet:
+    """Extract entry [a,b,c,e] of a 4-tensor jet as a scalar jet."""
+    return Jet(j.f[a, b, c, e], j.df[:, a, b, c, e], j.ddf[:, :, a, b, c, e])
+
+
+def flatten_2form_jet(g2_cov: Jet, G2_cov_jet: Jet) -> Jet:
+    """Jet-aware ``gfe.forms.flatten_2form``.
+
+    NOT the linear map the reference implementation looks like: the result is
+    GF . gF^{-1}, and gF is built from g2_cov, which on a curved background
+    DEPENDS ON THE COORDINATES. Differentiating only GF and holding gF^{-1}
+    fixed leaves the value exact while the derivative is wrong by O(1) along
+    every direction in which g_(2) varies -- the radial and angular directions
+    on Schwarzschild, time on FRW. Both factors are carried as jets and the
+    inverse is differentiated properly.
+
+    Both parameters are jets so the caller cannot accidentally pass a value for
+    a quantity that varies.
+    """
+    from .forms import bivector_basis
+
+    g2_cov = _antisym_2form_jet(g2_cov)
+    G2_cov_jet = _antisym_2form_jet(G2_cov_jet)
+
+    d = g2_cov.f.shape[0]
+    basis = bivector_basis(d)
+    m = len(basis)
+
+    def flatten(cov: Jet) -> Jet:
+        entries = np.empty((m, m), dtype=object)
+        for i, (mu, nu) in enumerate(basis):
+            for j, (rho, sig) in enumerate(basis):
+                entries[i, j] = 2.0 * _entry4(cov, mu, nu, rho, sig)
+        return _jet_from_object_array(entries)
+
+    return flatten(G2_cov_jet) @ inv(flatten(g2_cov))
+
+
+def form_metric_jet(g_inv_jet: Jet) -> Jet:
+    """g_(2)^{mu nu rho sigma} as a jet, from the contravariant metric jet.
+
+    Eq. (P1.28):  g_(2) = (1/2)(g^{mu rho} g^{nu sigma} - g^{mu sigma} g^{nu rho})
+
+    Building this from the metric JET, rather than from the metric's value, is
+    what makes the derivative of Theta_(2) correct on a curved background:
+    g_(2) depends on the coordinates, so it cannot be treated as a constant when
+    flatten_2form divides by it.
+    """
+    d = g_inv_jet.d
+    entries = np.empty((d, d, d, d), dtype=object)
+    for mu in range(d):
+        for nu in range(d):
+            for rho in range(d):
+                for sig in range(d):
+                    entries[mu, nu, rho, sig] = 0.5 * (
+                        _entry(g_inv_jet, mu, rho) * _entry(g_inv_jet, nu, sig)
+                        - _entry(g_inv_jet, mu, sig) * _entry(g_inv_jet, nu, rho)
+                    )
+    return _jet_from_object_array(entries)
