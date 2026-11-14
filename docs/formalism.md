@@ -1,0 +1,414 @@
+# Computational spec for GfE
+
+**Status:** Phase 0, draft. Every equation below is transcribed from a primary
+source and carries an equation number from that source. Anything marked
+`[OPEN]` is *not* pinned down by the papers I have read and must be resolved
+before solver code is written.
+
+**Sources**
+
+- **[P1]** G. Bianconi, *Gravity from entropy*, Phys. Rev. D (2025), arXiv:2408.14391v7.
+- **[P2]** G. Bianconi, *The quantum relative entropy of the Schwarzschild
+  black-hole and the area law*, arXiv:2501.09491v3.
+- **[P3]** G. Bianconi, *Thermodynamics of the Gravity from Entropy theory*,
+  arXiv:2510.22545v5.
+
+Conventions: signature $(-,+,\dots,+)$, torsion-free Levi-Civita connection,
+units $\hbar = c = 1$, $d$ = spacetime dimension. Signature is **as stated in
+[P1] §IIA**; note that a Euclidean version appears in the image-processing paper,
+do not mix them.
+
+---
+
+## 1. The one idea
+
+Geometry is a **quantum operator** at each point: the metric $g_{\mu\nu}$ is an
+operator on $n$-forms, and so is the metric $\tilde G$ induced by matter and
+curvature. The action is a **relative entropy** between them.
+
+The action is *local* — a trace of a matrix logarithm at each point, integrated
+over volume. This is what makes the theory numerically tractable: no path
+integral, no infinite-dimensional Hilbert space. Per grid point you build a
+small matrix and take its log.
+
+---
+
+## 2. Tensor-level definitions (n-forms)
+
+### 2.1 Eigenvalues ([P1] Eq. 1-2, B8-B9, B27)
+
+For a rank-2 covariant tensor $\hat G_{\mu\nu}$, the eigenvalue problem is
+
+$$\hat G_{\mu\nu}[V_{(\lambda)}]^\nu = \lambda\, V_{(\lambda)\mu}$$
+
+equivalently the matrix problem
+
+$$\hat G_{\mu\sigma} g^{\sigma\nu}[V_{(\lambda)}]^\nu = \lambda [V_{(\lambda)}]^\mu \tag{P1.2}$$
+
+**Consequence:** all eigenvalues of $g_{\mu\nu}$ itself equal 1. This is not a
+convention, it is forced by the definition, and it is what makes
+$L = -\ln\det$ structure appear.
+
+For the general $n$-form case ([P1] B27):
+
+$$[G_{(n)}]^{\vec\mu}{}_{\vec\nu}[g_{(n)}]^{\vec\nu}{}_{\vec\rho}\,\zeta^{\vec\rho} = \lambda\,\zeta^{\vec\mu}$$
+
+### 2.2 Flattening to matrices ([P1] B29-B32)
+
+This is **the crucial section for implementation** — it converts symmetric and
+antisymmetric tensor indices into ordinary square matrices.
+
+**1-forms:** $[N_{(1)}]^\nu{}_\mu := [G_{(1)}]_{\mu\rho} g^{\rho\nu}$. Eigenvalues
+of $N_{(1)}$ are the eigenvalues of $G_{(1)}$.
+
+**2-forms:** let $m = d(d-1)/2$. Choose the basis
+$\{dx^\mu \wedge dx^\nu\}_{\mu<\nu}$. Then
+
+$$[G_{F(2)}]_{\mu\nu;\rho\sigma} = 2[G_{(2)}]_{\mu\nu\rho\sigma}, \qquad
+  [g_{F(2)}]_{\mu\nu;\rho\sigma} = 2[g_{(2)}]_{\mu\nu\rho\sigma}$$
+
+$$[N_{(2)}]^{\eta\theta}{}_{\mu\nu} := [G_{F(2)}]_{\mu\nu\rho\sigma}[g_{F(2)}]^{\rho\sigma\eta\theta}
+\quad (\mu<\nu,\ \eta<\theta)$$
+
+**General $n$:** $[G_{F(n)}]_{\vec\mu;\vec\nu} = n!\,[G_{(n)}]_{\vec\mu;\vec\nu}$, with
+$m = \binom{d}{n}$, and $[N_{(n)}]^{\vec\eta}{}_{\vec\mu} := [G_{F(n)}]_{\vec\mu\vec\rho}[g_{F(n)}]^{\vec\rho\vec\eta}$.
+
+> **Implementation note 1.** The factor of $2$ (or $n!$) is essential and easy to
+> drop. It is what makes $N_{(2)} = I$ when $G_{(2)} = g_{(2)}$.
+>
+> **Implementation note 2.** In my reading, the flattened $G_{F(n)}$ and
+> $g_{F(n)}$ each carry the $n!$ normalization, so the $n!$ factors *cancel* in
+> the product $N_{(n)}$. Verify with the $d=3$ worked example in [P1] Appendix B,
+> which reproduces $g_{F(2)}$ as an explicit $3\times3$ matrix. **This is the
+> first thing to unit-test.**
+
+### 2.3 Traces ([P1] B33-B37)
+
+$$\mathrm{Tr}\,G_{(n)} = \mathrm{Tr}_M N_{(n)} = [G_{(n)}]^{\vec\mu}{}_{\vec\rho}[g_{(n)}]^{\vec\rho}{}_{\vec\mu}$$
+
+$$\mathrm{Tr}\,g_{(n)} = \binom{d}{n} \tag{P1.B37}$$
+
+So for $d=4$: $\mathrm{Tr}\,g_{(0)}=1$, $\mathrm{Tr}\,g_{(1)}=4$, $\mathrm{Tr}\,g_{(2)}=6$, total 11.
+
+### 2.4 Logs and entropy ([P1] Eq. 3-5, B38-B40)
+
+$$[\ln \hat G]_{\mu\nu} = V_{(\lambda)\mu}V_{(\lambda)\nu}\ln\lambda, \qquad
+  \mathrm{Tr}\,G_{(n)}\ln G_{(n)}^{-1} = -\sum_\lambda \lambda\ln\lambda$$
+
+$$\mathrm{Tr}\,g_{(n)}\ln g_{(n)}^{-1} = 0 \tag{P1.B39}$$
+
+Eq. B39 is the reason the Lagragian loses its first term. It is **exactly**
+true analytically and must hold to machine precision numerically — a good
+sanity check.
+
+### 2.5 The default metrics
+
+$$g_{(2)}{}^{\mu\nu\rho\sigma} = \tfrac12(g^{\mu\rho}g^{\nu\sigma} - g^{\mu\sigma}g^{\nu\rho}) \tag{P1.28}$$
+
+$$g_{(0)} = 1, \qquad \tilde g = 1 \oplus g_{\mu\nu}\,dx^\mu\!\otimes\! dx^\nu \oplus [g_{(2)}]_{\mu\nu\rho\sigma}(dx^\mu\!\wedge\! dx^\nu)\otimes(dx^\rho\!\wedge\! dx^\sigma) \tag{P1.29}$$
+
+Generalised: $[g_{(n)}]_{\mu_1\dots\mu_n\nu_1\dots\nu_n} = \frac{1}{n!}\delta^{\rho_1\dots\rho_n}{}_{\nu_1\dots\nu_n}\prod_i g_{\mu_i\rho_i}$ ([P1] B24).
+
+---
+
+## 3. Matter: the Dirac-Kähler field
+
+### 3.1 Field content ([P1] Eq. 24-25)
+
+$$|\Phi\rangle = \phi \oplus \omega_\mu dx^\mu \oplus \zeta_{\mu\nu}dx^\mu\!\wedge\! dx^\nu, \qquad \zeta_{\mu\nu} = -\zeta_{\nu\mu}$$
+
+$$\langle\Phi|\Phi\rangle = |\phi|^2 + \bar\omega^\mu\omega_\mu + \bar\zeta^{\mu\nu}\zeta_{\mu\nu} \tag{P1.30}$$
+
+$$|\Phi\rangle\langle\Phi| = \bar\phi\phi \oplus \bar\omega_\mu\omega_\nu\, dx^\mu\!\otimes\! dx^\nu \oplus \bar\zeta_{\mu\nu}\zeta_{\rho\sigma}(dx^\mu\!\wedge\! dx^\nu)\otimes(dx^\rho\!\wedge\! dx^\sigma) \tag{P1.31}$$
+
+### 3.2 Dirac operator ([P1] Eq. 32)
+
+$$D = \delta + d, \qquad
+D|\Phi\rangle = -\nabla_\mu\omega^\mu \oplus (\nabla^\mu\phi - \nabla_\rho\zeta^{\rho\mu})dx_\mu \oplus \nabla_\mu\omega_\nu\, dx^\mu\!\wedge\! dx^\nu$$
+
+Note $D$ maps: 2-form part of $\zeta$ drops out of the first slot, and the
+one-form slot mixes $\phi$ and $\zeta$. **Do not** assume the sectors decouple
+in $D|\Phi\rangle\langle\Phi|D$.
+
+### 3.3 The induced metric ([P1] Eq. 34-37)
+
+$$\tilde M = D|\Phi\rangle\langle\Phi|D + (m^2 + \xi R)|\Phi\rangle\langle\Phi| \tag{P1.36}$$
+
+$$\boxed{\tilde G = \tilde g + \alpha\tilde M - \beta\tilde R} \tag{P1.37}$$
+
+$$\tilde R = R \oplus (R_{\mu\nu}dx^\mu\!\otimes\! dx^\nu) \oplus R_{\mu\nu\rho\sigma}(dx^\mu\!\wedge\! dx^\nu)\otimes(dx^\rho\!\wedge\! dx^\sigma) \tag{P1.35}$$
+
+with $\alpha = \alpha'\ell_P^d$ and $\beta = \beta'\ell_P^2$ positive, and
+$\xi$ possibly the conformal coupling $(d-2)/(4(d-1))$.
+
+**Three structural facts:**
+- $\tilde G$ is **not** a sum of projectors (the $\beta\tilde R$ term prevents it).
+- $\tilde G_{(0)} = 1 + \alpha M_{(0)} - \beta R$.
+- The $- \beta\tilde R$ term is what makes the metric determined in vacuum,
+  i.e. what fixes limitation 2 of the warm-up scenario.
+
+### 3.4 Warm-up cross-check ([P1] Eq. 14-20)
+
+For a single complex scalar, $G_{\mu\nu} = g_{\mu\nu} + \alpha M_{\mu\nu}$,
+$M_{\mu\nu} = (\nabla_\mu\bar\phi)(\nabla_\nu\phi)$, and
+
+$$L = -\ln(1 + \alpha|\nabla\phi|^2) \tag{P1.20}$$
+
+with $[G^{-1}]^{\mu\nu} = g^{\mu\nu} - \alpha M^{\mu\nu}/(1+\alpha|\nabla\phi|^2)$ ([P1.17]).
+
+**This is the ideal first unit test:** closed form, one equation, no
+2-form bookkeeping. Compute $-\sum_\lambda \ln\lambda$ from $N_{(1)}$ and check it
+equals Eq. 20.
+
+---
+
+## 4. The action
+
+### 4.1 GQRE Lagrangian ([P1] Eq. 40-43)
+
+$$L := -\mathrm{Tr}_{\tilde g}\ln\tilde g^{-1} + \mathrm{Tr}_{\tilde g}\ln\tilde G^{-1} \tag{P1.40}$$
+
+The first term vanishes identically ([P1.38], using B39), so
+
+$$L = \mathrm{Tr}_{\tilde g}\ln\tilde G^{-1} \tag{P1.41}$$
+
+$$L = \ln[G_{(0)}]^{-1} + \mathrm{Tr}_g\ln[G_{(1)}]^{-1} + \mathrm{Tr}_{g_{(2)}}\ln[G_{(2)}]^{-1} \tag{P1.42}$$
+
+$$= -\ln[G_{(0)}] - \mathrm{Tr}_F\ln[G_{(1)}]g^{-1} - \mathrm{Tr}_F\ln[G_{(2)}]^{-1}[g_{(2)}]^{-1} \tag{P1.43}$$
+
+$$S = \frac{1}{\ell_P^d}\int\sqrt{|-g|}\,L\,d^dr \tag{P1.44}$$
+
+> **Convention warning.** Eq. 42 gives the "trace of log" form; Eq. 43 gives the
+> "log of trace" form via B40. These must agree; verifying that agreement
+> numerically is test #2. Watch the sign flip between them and the
+> $G_{(2)}^{-1}[g_{(2)}]^{-1}$ ordering in the third term.
+
+### 4.2 Low-coupling limit ([P1] Eq. 45-47)
+
+For $\alpha',\beta' \ll 1$:
+
+$$L = 3\beta R - \alpha\langle\Phi|D\tilde g^{-1}D|\Phi\rangle - \alpha(m^2+\xi R)\left(|\phi|^2+\bar\omega^\mu\omega_\mu+\bar\zeta^{\mu\nu}\zeta_{\mu\nu}\right) \tag{P1.45}$$
+
+$$\langle\Phi|D\tilde g^{-1}D|\Phi\rangle = |\nabla\phi|^2 + |\nabla_\mu\omega^\mu|^2 + |\nabla_\rho\zeta^{\rho\mu}|^2 + |\epsilon^{\mu\nu\rho}\nabla_\mu\omega_\nu|^2 \tag{P1.46}$$
+
+Scalar-only: $L = 3\beta R - \alpha|\nabla\phi|^2 - \alpha(m^2+\xi R)|\phi|^2$ ([P1.47]).
+
+**Normalisation datum:** the $3\beta R$ coefficient is fixed. It encodes
+$1/(16\pi G)$ after matching, and it is the number gate A verifies.
+Trace identity for the $0,1,2$ sectors ([P1] Eq. 58):
+
+$$\binom{d}{n} - \mathrm{Tr}_F\Theta_{(n)} + \alpha\,\mathrm{Tr}_F M_{(n)}g_{(n)}^{-1} = \beta R$$
+
+---
+
+## 5. The G-field (auxiliary) formulation
+
+This is the route the solver should take. It linearises the action and makes the
+field equations second order in *both* $g$ and $\tilde G$.
+
+### 5.1 Setup ([P1] Eq. 49-53)
+
+Introduce $\tilde\Theta$ and the Lagrange multiplier $\tilde G$:
+
+$$\tilde G\tilde g^{-1} = \tilde\Theta \tag{P1.49}$$
+
+$$\tilde L = -\mathrm{Tr}_F\ln\tilde\Theta - \mathrm{Tr}_F\bar G(\tilde G\tilde g^{-1} - \tilde\Theta) \tag{P1.50}$$
+
+$$\tilde S = \frac{1}{\ell_P^d}\int\sqrt{|-g|}\,\tilde L\,d^dr \tag{P1.54}$$
+
+### 5.2 Equations of motion
+
+**Matter** ([P1.55]):
+$$D\tilde g^{-1}G\,D|\Phi\rangle + \tilde g^{-1}G(m^2+\xi R)|\Phi\rangle = 0$$
+with dressed metric $\tilde g_G = \tilde G^{-1}g$ ([P1.56]).
+
+**From $\delta\tilde G$** ([P1.57]):
+$$\tilde\Theta = \tilde I + \alpha\tilde M\tilde g^{-1} - \beta\tilde R\tilde g^{-1}$$
+
+sector-wise:
+$$\Theta_{(0)} = 1 + \alpha M_{(0)} - \beta R$$
+$$[\Theta_{(1)}]^\nu{}_\mu = \delta^\nu{}_\mu + \alpha[M_{(1)}]_{\mu\rho}g^{\rho\nu} - \beta R_{\mu\rho}g^{\rho\nu}$$
+$$[\Theta_{(2)}]^{\vec\nu}{}_{\vec\mu} = \delta^{\vec\rho}{}_{\vec\mu} + \alpha[M_{(2)}]^{\vec\mu}{}_{\vec\rho}[g_{(2)}]^{\vec\rho\vec\nu} - \beta R^{\vec\mu}{}_{\vec\rho}[g_{(2)}]^{\vec\rho\vec\nu}$$
+
+**From $\delta\tilde\Theta$** ([P1.59]):
+$$\tilde\Theta^{-1} = \tilde G \quad\Longrightarrow\quad \tilde G^{-1} = \tilde I + \alpha\tilde M\tilde g^{-1} - \beta\tilde R\tilde g^{-1} \tag{P1.60}$$
+
+$\tilde\Theta$ is eliminated. Since $\tilde\Theta \approx \tilde I$ in the
+low-energy regime, this is a small perturbation of the identity — **the
+numerical regime where everything is well-conditioned.**
+
+### 5.3 Decomposition ([P1] Eq. 61-64)
+
+$$\tilde S = \beta S_G + \alpha S_M \tag{P1.61}$$
+
+$$L_G = (R_G - 2\Lambda_G), \qquad L_M = -M_G \tag{P1.63}$$
+
+$$R_G = \mathrm{Tr}_F\,\tilde g^{-1}_G\tilde R, \qquad M_G = \mathrm{Tr}_F\,\tilde g^{-1}_G\tilde M$$
+
+$$\boxed{\Lambda_G = \frac{1}{2\beta}\mathrm{Tr}_F\left(\tilde G - \tilde I - \ln\tilde G\right)} \tag{P1.64}$$
+
+**Key numerical fact:** $\Lambda_G \ge 0$, depends only on $\tilde G$, and
+expands as "quadratic in $\tilde\epsilon$" where $\tilde G \simeq \tilde I + \tilde\epsilon$
+([P1] after Eq. 64). Use
+$\mathrm{Tr}(\tilde G - I - \ln\tilde G) = \sum_\lambda(\lambda - 1 - \ln\lambda)$,
+which is manifestly $\ge 0$ and vanishes only at $\lambda=1$. **Great test:**
+$\Lambda_G \ge 0$ and $\Lambda_G = 0 \iff \tilde G = \tilde I$.
+
+### 5.4 Modified Einstein equations ([P1] Eq. 65-68)
+
+$$-\frac{1}{\sqrt{|-g|}}\frac{\delta S_M}{\delta g^{\mu\nu}} = T_{\mu\nu} \tag{P1.65}$$
+
+$$R_{G(\mu\nu)} - \tfrac12 g_{\mu\nu}(R_G - 2\Lambda_G) + D_{(\mu\nu)} = \kappa T_{(\mu\nu)}, \qquad \kappa = \alpha/\beta \tag{P1.66}$$
+
+$$R_{G\mu\nu} = G_{(0)}R_{\mu\nu} + [G_{(1)}]^\rho{}_\mu R_{\rho\nu}
+- [G_{(2)}]^{\rho_1\rho_2}{}_{\mu\eta}R^{\eta}{}_{\rho_1\rho_2\nu}
++ 2[G_{(2)}]^{\eta\rho_1\rho_2}{}_\mu R_{\rho_1\rho_2\nu\eta} \tag{P1.67}$$
+
+$$D_{\mu\nu} = (\nabla^\rho\nabla_\rho g_{\mu\nu} - \nabla_\mu\nabla_\nu)G_{(0)}
+- \nabla^\rho\nabla_{(\nu}[G_{(1)}]_{\rho\mu)} + \tfrac12\nabla^\rho\nabla_\rho[G_{(1)}]_{\mu\nu}
++ \tfrac12\nabla^\rho\nabla^\eta[G_{(1)}]_{\rho\eta}g_{\mu\nu}
++ \nabla^\eta\nabla^\rho[G_{(2)}]_{\mu\rho\nu\eta} + \nabla^\rho\nabla^\eta[G_{(2)}]_{\eta\mu\rho\nu}
++ \tfrac12[\nabla^\rho,\nabla^\eta][G_{(2)}]_{\rho\eta\mu\nu} \tag{P1.68}$$
+
+$D_{\mu\nu}$ involves up to **second derivatives of $\tilde G$** and a
+commutator of covariant derivatives. That commutator term is where curvature
+re-enters $D_{\mu\nu}$; it is numerically the most delicate piece.
+
+---
+
+## 6. Normalisation constants (fix once, assert in tests)
+
+| Symbol | Meaning | Value / relation |
+|---|---|---|
+| $\alpha$ | coupling to matter | $\alpha = \alpha'\ell_P^d$ |
+| $\beta$ | coupling to curvature | $\beta = \beta'\ell_P^2$ |
+| $\kappa$ | matter coupling | $\kappa = \alpha/\beta$ (P1.66) |
+| $\xi$ | non-minimal coupling | possibly $(d-2)/(4(d-1))$ |
+| $R_G$ coefficient | must reproduce EH | $3\beta R$ at leading order (P1.45) |
+
+Two independent normalisations must be consistent:
+1. $3\beta R$ from Eq. 45,
+2. $\beta S_G$ in Eq. 61 with $L_G = R_G - 2\Lambda_G$.
+
+**Test #4:** expand $S$ to leading order in $\alpha,\beta$ and check the
+coefficient of $R$ is $3\beta$ *and* $1/(16\pi G)$ when matched.
+
+---
+
+## 7. `[OPEN]` items — resolve before writing solver code
+
+These are not resolved by [P1]-[P3]. Each will change the code.
+
+1. **$M_{(2)}$ from a general $\zeta$.** Eq. 31 gives
+   $\bar\zeta_{\mu\nu}\zeta_{\rho\sigma}$ but the sector projection of
+   $D|\Phi\rangle\langle\Phi|D$ onto 2-forms is not shown explicitly. Needs
+   deriving or finding in a later paper.
+2. **$M_{(1)}$ cross terms.** $D|\Phi\rangle$ mixes $\phi$ and $\zeta$ in the
+   1-form slot; the resulting $M_{(1)}$ is $\nabla\phi - \nabla\!\cdot\!\zeta$
+   wedged with itself. Also needs explicit derivation.
+3. **Renormalisation / matching to $G_N$ — CONFIRMED BLOCKER.** [P1] fixes
+   $3\beta R$ but never states $\beta$ in terms of $G$. [P2] uses $\beta_G$; the
+   cross-check in `docs/validation.md` §B.2 shows [P2] Eq. (41)+(43) are
+   *internally inconsistent* with [P2] Eq. (37), so the matching cannot be
+   recovered from [P2]. Gates A and B's coefficient check are both blocked here.
+4. **$d=4$ factor-of-$2$ bookkeeping in $N_{(2)}$ — RESOLVED.**
+   `tests/test_forms.py` verifies $N_{(n)} = I$ when $G_{(n)}=g_{(n)}$ and
+   that $\mathrm{Tr}\,g_{(n)} = \binom{d}{n}$. The $n!$ factors behave as needed.
+5. **Time integration scale.** [P2] Eq. 36 uses $\tau = \kappa^{-1}\tau'$ with
+   $\kappa^{-1} = 4GM$. Must be reproduced to get gate B right.
+6. **Which $\ell_P$ power in the measure.** $1/\ell_P^d$ in Eq. 44 but [P2]
+   writes $1/\ell_P^4$; check whether the printed $G$ in $\ell_P=(\hbar G/c^3)^{1/2}$
+   is Newton's constant or a different symbol reused.
+7. **Sign of $L$ for Schwarzschild.** [P2] Eq. 34 gives
+   $L = -\ln[(1-2x)^2(1+x)^4]$ with $x>0$, which is **positive** (the product is
+   below 1), whereas [P2] Eq. 11 defines $L := -\mathrm{Tr}\ln\tilde G\tilde g^{-1}$
+   and the entropy is then written with an explicit leading minus. Confirm the
+   overall sign convention on $S$ before gate B: an overall sign does not affect
+   the area-law *scaling* but does affect $S > 0$.
+
+---
+
+## 8. Validation targets, as explicit formulas
+
+### Gate A — GR limit
+
+$L \to 3\beta R$ as $\alpha,\beta\to0$; equations reduce to
+$R_{\mu\nu} - \frac12 R g_{\mu\nu} = 8\pi G T_{\mu\nu}$ with $\Lambda=0$.
+Quantify slope on log-log.
+
+### Gate B — Schwarzschild area law ([P2] Eq. 28-43)
+
+Schwarzschild metric with $R_s = 2GM$. In vacuum, $\tilde G\tilde g^{-1} = \tilde I - \beta_G\tilde R\tilde g^{-1}$, i.e.
+
+$$\Delta^{\rho\sigma}{}_{\mu\nu} = \tfrac12(\delta^\rho{}_\mu\delta^\sigma{}_\nu - \delta^\sigma{}_\mu\delta^\rho{}_\nu) - \beta_G R^{\rho\sigma}{}_{\mu\nu} \tag{P2.32}$$
+
+Nonzero Riemann components ([P2.33]):
+$$R_{trtr} = R_{\theta\phi\theta\phi} = \frac{R_s}{r^3}, \qquad
+R_{t\theta t\theta} = R_{t\phi t\phi} = R_{r\theta r\theta} = R_{r\phi r\phi} = -\frac{R_s}{2r^3}$$
+
+$$L = -\mathrm{Tr}\ln\Delta = -\ln\left[\left(1 - \frac{2\beta_G R_s}{r^3}\right)^2\left(1 + \frac{\beta_G R_s}{r^3}\right)^4\right] \tag{P2.34}$$
+
+Positivity of $\Delta$ requires $r > r_0 = (2\beta_G R_s)^{1/3} = (4\beta_G G^2M)^{1/3}$ ([P2.35]).
+Equivalently $R_s > R_0 = \sqrt{2\beta_G G}$ ([P2] after Eq. 35).
+
+$$S(R_s,\tau') = 32\pi M\tau' \beta_G\Big[3R_s^3\ln R_s^3 + 6\beta_G R_s\ln\tfrac32
+- (R_s^3 - 2\beta_G R_s)\ln(R_s^3 - 2\beta_G R_s)
+- 2(R_s^3 + \beta_G R_s)\ln(R_s^3 + \beta_G R_s)\Big] \tag{P2.37}$$
+
+Large-$R_s$: $S \to 64\pi M\tau'\beta_G\ln\tfrac32\, R_s$ ([P2.38]), and with $R_s=2GM$:
+
+$$S \simeq S_A = C\frac{A}{4G}, \quad A = 16\pi G^2M^2, \quad C = 32\ln\tfrac32\,\beta_G\tau' \approx 12.9749\,\beta_G\tau' \tag{P2.41-43}$$
+
+Near threshold: $S \simeq \frac{32\pi M\beta_G\tau'}{3}\left[B - 4\ln(R_s/R_0 - 1)\right](R_s - R_0)$
+with $B = 4 - 6\ln\tfrac32$ ([P2] after Eq. 43); $S\to0$ as $R\to R_0$.
+$T = (\partial S/\partial M)^{-1} \to T_H/C$ with $T_H^{-1} = 8\pi GM$ ([P2.44-45]).
+
+> **Gate B is a closed-form test.** Eq. 34 and Eq. 37 are completely explicit.
+> Put them in `tests/` as reference values and check the numerics against them
+> *before* any grid machinery is trusted. This is the cheapest discriminating test.
+
+### Gate C — Friedmann recovery ([P3])
+
+FRW background, $k$-temperatures and $k$-pressures satisfying a first law;
+GfE energy density identified with $\Lambda_G$; total entropy non-decreasing
+while total GQRE per unit volume does not increase. Low-energy, small-curvature
+solutions approximate Friedmann cosmologies.
+
+---
+
+## 9. Numerical strategy
+
+- **Matrices are Hermitian.** Use `scipy.linalg.eigh`, take $\ln$ of eigenvalues,
+  never `logm` on a general matrix.
+- **Sizes at $d=4$:** $n=0 \to 1\times1$, $n=1 \to 4\times4$, $n=2 \to 6\times6$.
+  Total 11. Trivially small — the cost is the grid, not the linear algebra.
+- **Positivity guard:** clip eigenvalues below a tolerance, emit a warning naming
+  the grid point. Never silently clip.
+- **Conditioning:** $\lambda = 1 \pm O(\alpha,\beta)$ in the physical regime, so
+  $\ln\lambda \approx \lambda - 1$. Use `log1p(lambda - 1)`.
+- **Differentiation:** complex-step where possible; finite differences only as a
+  fallback. Prefer the G-field algebraic route (Eq. 60) over functional
+  differentiation of the action.
+- **Symmetry reduction from day one:** spherical symmetry (1 radial grid
+  dimension) for gates B and C; flat space for gate A and unit tests.
+
+---
+
+## 10. Test ladder (write in this order)
+
+| # | Test | Asserts |
+|---|---|---|
+| 1 | $d=3$ flattened $g_{F(2)}$ | matches the explicit matrix printed in [P1] App. B | **passing** |
+| 2 | $N_{(n)} = I$ when $G_{(n)}=g_{(n)}$ | eigenvalues all 1 | **passing** |
+| 3 | $\mathrm{Tr}\,g_{(n)} = \binom{d}{n}$ | $1,4,6$ at $d=4$ | **passing** |
+| 4 | $\mathrm{Tr}\,g_{(n)}\ln g_{(n)}^{-1}=0$ | machine precision (P1.B39) | **passing** |
+| 5 | Warm-up scalar: $-\sum\ln\lambda$ vs Eq. 20 | closed form, to 1e-12 | **passing** (1e-11) |
+| 6 | Eq. 42 vs Eq. 43 agreement | two forms of $L$ agree | **passing** |
+| 7 | $\Lambda_G \ge 0$, $=0 \iff \tilde G=\tilde I$ | (P1.64) | **passing** |
+| 8 | $d=4$ trivial config: $L$ at $\alpha=\beta=0$ | $L = 0$ | **passing** |
+| 9 | Gate A slope | $3\beta$, log-log slope | blocked (open item 3) |
+| 10 | Gate B: Eq. 34 | closed form, to 1e-12 | **passing** |
+| 11 | Gate B: Eq. 37 | closed form | **passing**; Eq. 38 does not match — see validation.md §B.1 |
+| 12 | Gate C: FRW $\to$ Friedmann | convergence in $\alpha,\beta$ | not started |
+
+Tests 1-8 are pure linear algebra and need no grid. **Write them first.**

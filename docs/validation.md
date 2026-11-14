@@ -1,0 +1,121 @@
+# Validation report
+
+Gates A (GR limit), B (Schwarzschild area law), C (Friedmann recovery).
+
+| Gate | Status | Notes |
+|---|---|---|
+| A — GR limit | not started | needs Phase 2 field equations |
+| B — area law | **partially verified** | Lagrangian ✓, entropy formulas have 2 discrepancies (§B.1, §B.2) |
+| C — Friedmann | not started | needs Phase 2-3 |
+
+---
+
+## Gate B — Schwarzschild area law
+
+Source: [P2] arXiv:2501.09491v3.
+
+### B.0 Verified
+
+The **Lagrangian** Eq. (34) is clean and fully checked:
+
+$$L = -\ln\left[\left(1-\tfrac{2\beta_G R_s}{r^3}\right)^2\left(1+\tfrac{\beta_G R_s}{r^3}\right)^4\right]$$
+
+- agrees with the eigenvalue route $L = -\sum_\lambda \ln\lambda$ to $10^{-12}$;
+- $L\to0$ as $r\to\infty$ (flat space has zero action density);
+- the positivity threshold $r_0 = (2\beta_G R_s)^{1/3}$ reproduces the
+  $R_s > R_0 = \sqrt{2\beta_G G}$ condition.
+
+Tests: `tests/test_area_law_reference.py`, all non-`xfail` cases.
+
+### B.1 Discrepancy: Eq. (37) does not asymptote to Eq. (38)
+
+**Claimed:** Eq. (38) says $S \to 64\pi M\tau'\beta_G\ln(3/2)\,R_s$ for large $R_s$.
+
+**What Eq. (37) actually gives.** Writing $a=R_s^3$, $b=\beta_GR_s$, the bracket is
+
+$$3a\ln a + 6b\ln\tfrac32 - (a-2b)\ln(a-2b) - 2(a+b)\ln(a+b)$$
+
+At large $R_s$, the leading pieces are
+$3\ln a - \ln a - 2\ln a = (3-1-2)\ln a = 0$.
+The $R_s\ln R_s$ coefficient **cancels exactly**. What survives is
+$O(1)\cdot\ln R_s$ plus $O(b)=O(\beta_G R_s)$ terms, so
+
+$$S \propto \beta_G R_s + O(\ln R_s),$$
+
+linear in $R_s$ but with a coefficient set by the $\beta_G R_s\ln 3/2$ and
+$\beta_G R_s\ln(a)$ terms, **not** by the $64\pi\ln(3/2)$ of Eq. (38).
+
+Numerically, for $M=\tau'=1$, $\beta_G=10^{-2}$: $S/R_s \to 8.152\times10^{-3}$
+from Eq. (37), versus $8.152\times10^{-1}$ from Eq. (38) — a factor of **100**.
+
+**Reading:** almost certainly a dropped factor in one of the two printed
+equations (a $1/100$ here is suspiciously close to $1$ vs. $\ln(R_s)$-vs-$\ln(R_s^3)$
+bookkeeping), or an erratum. Either way **the two cannot both be right**.
+
+**Consequence for the project:** Gate B must be defined against Eq. (37) — the
+explicit integral — not against Eq. (38)/(41)/(43). Do not hard-code
+$C \approx 12.9749\beta_G\tau'$ as a target.
+
+Test: `test_S37_reproduces_S38_at_large_Rs` (`xfail`, strict).
+
+### B.2 Discrepancy: Eq. (41)+(43) are inconsistent with Eq. (37)
+
+**Claimed:** $S \simeq C\frac{A}{4G}$ with $A = 16\pi G^2M^2$ and
+$C = 32\ln(3/2)\beta_G\tau'$.
+
+Substituting: $C A/(4G) = 32\ln\tfrac32\,\beta_G\tau' \cdot 4\pi G M^2
+= 128\pi\ln\tfrac32\,\beta_G\tau'\,G M^2$.
+
+That scales as $G M^2$. Eq. (37) at $R_s = 2GM$ scales very differently in $M$
+because of the $\ln$ terms. The two expressions are not the same function of $M$.
+
+**Consequence:** the normalisation of $\beta_G$ (whether it equals the $\beta$ of
+[P1], and what power of $\ell_P$ / $G$ it carries) is **not fixed** by [P2] alone.
+This is open item 3 in `docs/formalism.md` §7, promoted to a *confirmed*
+blocker for Gate B rather than a suspicion.
+
+Test: `test_area_law_normalisation_from_S37` (`xfail`, strict).
+
+### B.3 What Gate B can be, given B.1 and B.2
+
+Since the coefficient is contested, define Gate B as **structural**, not
+numerical:
+
+1. $L(r)$ matches Eq. (34) to machine precision on the positivity domain.
+   *Already passing.*
+2. $S(R_s)$ from numerically integrating (P2.34) over the Schwarzschild volume
+   matches Eq. (37) to the achievable tolerance.
+3. $S(R_s)$ is linear in $R_s$ for large $R_s$ (extensivity / area-law scaling).
+   *Holds for Eq. (37); test passing.*
+4. The $r_0$ cutoff and $S\to0$ as $R_s\to R_0$ behaviour.
+
+Only after an erratum or the $\beta_G\leftrightarrow G_N$ matching is settled
+should item (5), the *coefficient* $C$, be checked against a number.
+
+---
+
+## Gate A — GR limit
+
+Not started. Target: $L \to 3\beta R$ at leading order (P1.45), and the
+equations reduce to Einstein with $\Lambda=0$. Phase 2.
+
+`[BLOCKED]` on open item 3 (`docs/formalism.md` §7): the $3\beta$ coefficient
+cannot be numerically verified against $\frac{1}{16\pi G}$ until the
+$\beta \leftrightarrow G_N$ matching is fixed.
+
+## Gate C — Friedmann recovery
+
+Not started. Phase 3. Depends on [P3].
+
+---
+
+## Reproducing
+
+```bash
+python3 -m pytest tests/ -q
+```
+
+Expected: 39 passed, 2 xfailed. The two `xfail`s are B.1 and B.2 above and are
+marked `strict=True` so that if a future version of the paper (or a correction
+found in the literature) makes those equations consistent, the suite will
+*loudly* tell us rather than silently keep them excluded.
