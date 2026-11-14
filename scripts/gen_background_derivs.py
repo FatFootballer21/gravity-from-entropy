@@ -40,7 +40,7 @@ import sympy as sp
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "gfe" / "backgrounds_derivs.py"
 
-ORDER = 3
+ORDER = 4
 
 
 # --------------------------------------------------------------------------
@@ -189,79 +189,77 @@ def build_module() -> str:
         "",
         "import numpy as np",
         "",
-        "THIRD_DERIV_ORDER = 3",
+        "DERIV_ORDER = 4",
         "",
     ]
 
     for factory in BACKGROUNDS:
-        spec = factory()
-        d = len(spec["coords"])
-        params = spec["params"]
-        args = list(spec["coords"]) + list(params)
-        indices = list(multi_indices(d, ORDER))
+        for order, suffix, label in ((3, "ddd", "third"), (4, "dddd", "fourth")):
+            spec = factory()
+            d = len(spec["coords"])
+            params = spec["params"]
+            indices = list(multi_indices(d, order))
 
-        lines.append("")
-        lines.append(f"def {spec['name']}_ddd(coords, params):")
-        lines.append(f'    """d^3 g / dx^i dx^j dx^k for the {spec["name"]} background."""')
-        lines.append("    t, r, theta, phi = coords")
-
-        # all expressions for every (index, mu, nu)
-        all_exprs = []
-        keys = []
-        for idx in indices:
-            deriv = sp.diff(spec["g"], *[spec["coords"][i] for i in idx])
-            for mu in range(d):
-                for nu in range(d):
-                    keys.append((idx, mu, nu))
-                    all_exprs.append(sp.together(deriv[mu, nu]))
-
-        if all(e == 0 for e in all_exprs):
-            lines.append("    return {idx: np.zeros((4, 4)) for idx in _INDICES}")
             lines.append("")
-            continue
+            lines.append(f"def {spec['name']}_{suffix}(coords, params):")
+            lines.append(
+                f'    """d^{order} g for the {spec["name"]} background ({label} partial derivatives)."""'
+            )
+            lines.append("    t, r, theta, phi = coords")
 
-        if params:
-            pn = [str(p) for p in params]
-            rhs = "params[0]" if len(pn) == 1 else "params"
-            lines.append("    " + ", ".join(pn) + " = " + rhs)
+            all_exprs = []
+            for idx in indices:
+                deriv = sp.diff(spec["g"], *[spec["coords"][i] for i in idx])
+                for mu in range(d):
+                    for nu in range(d):
+                        all_exprs.append(sp.together(deriv[mu, nu]))
 
-        replacements, reduced = sp.cse(all_exprs, optimizations="basic")
-        if replacements:
+            if all(e == 0 for e in all_exprs):
+                lines.append(
+                    f"    return {{idx: np.zeros((4, 4)) for idx in _INDICES_{order}}}"
+                )
+                lines.append("")
+                continue
+
+            if params:
+                pn = [str(p) for p in params]
+                rhs = "params[0]" if len(pn) == 1 else "params"
+                lines.append("    " + ", ".join(pn) + " = " + rhs)
+
+            replacements, reduced = sp.cse(all_exprs, optimizations="basic")
+            if replacements:
+                lines.append("")
+                for sym, sub in replacements:
+                    lines.append(f"    {sym} = {sp.printing.lambdarepr.lambdarepr(sub)}")
+
             lines.append("")
-            for sym, sub in replacements:
-                lines.append(f"    {sym} = {sp.printing.lambdarepr.lambdarepr(sub)}")
+            lines.append("    out = {}")
+            pos = 0
+            for idx in indices:
+                vals = []
+                for _ in range(d * d):
+                    e = reduced[pos]
+                    pos += 1
+                    vals.append(
+                        "0.0"
+                        if e == 0
+                        else f"float({sp.printing.lambdarepr.lambdarepr(e)})"
+                    )
+                lines.append(
+                    f"    out[{idx}] = np.array([{', '.join(vals)}]).reshape(4, 4)"
+                )
+            lines.append("    return out")
+            lines.append("")
 
-        lines.append("")
-        lines.append("    out = {}")
-        # group by index
-        pos = 0
-        for idx in indices:
-            vals = []
-            for _ in range(d * d):
-                e = reduced[pos]
-                pos += 1
-                vals.append("0.0" if e == 0 else f"float({sp.printing.lambdarepr.lambdarepr(e)})")
-            lines.append(f"    out[{idx}] = np.array([{', '.join(vals)}]).reshape(4, 4)")
-        lines.append("    return out")
+    lines.append("")
+    for order in (3, 4):
+        lines.append(f"_INDICES_{order} = [")
+        for idx in multi_indices(4, order):
+            lines.append(f"    {idx},")
+        lines.append("]")
         lines.append("")
 
-    lines.append("")
-    lines.append("_INDICES = [")
-    for idx in multi_indices(4, ORDER):
-        lines.append(f"    {idx},")
-    lines.append("]")
-    lines.append("")
-    lines.append("")
     lines.append("_TABLES = {}")
-    lines.append("")
-    lines.append("")
-    lines.append("def _table(name, params):")
-    lines.append('    """Cache a background table for one set of parameters."""')
-    lines.append("    key = (name, tuple(params))")
-    lines.append("    if key not in _TABLES:")
-    lines.append("        fn = globals()[name + '_ddd']")
-    lines.append("        _TABLES[key] = fn((0.0, 1.0, 1.0, 0.0), tuple(params))")
-    lines.append("    return _TABLES[key]")
     lines.append("")
     return "\n".join(lines)
 
@@ -282,8 +280,135 @@ def main() -> int:
 
     TARGET.write_text(text)
     print(f"wrote {TARGET}")
+
+    ctgt = ROOT / "gfe" / "backgrounds_christoffel.py"
+    ctext = build_christoffel_module()
+    ctgt.write_text(ctext)
+    print(f"wrote {ctgt}")
     return 0
+
+
+
+# --------------------------------------------------------------------------
+# Christoffel symbols and their derivatives, generated
+# --------------------------------------------------------------------------
+
+CHRISTOFFEL_ORDERS = (2, 3)
+
+
+def build_christoffel_module() -> str:
+    """Generate Gamma^(k) for k = 0..3, symbolically, per background.
+
+    Hand-deriving d^3 Gamma is exactly the kind of algebra PLAN.md 1.1b chose
+    codegen to avoid: it is 4^4 index combinations times three metric-derivative
+    levels, and a single transposed index produces a tensor that is right in
+    magnitude and wrong in structure.
+
+    Each function returns a dict keyed by the tuple of derivative indices,
+    mapping to the (d,d,d) array d^k Gamma^lam_{mu nu}.
+    """
+    lines = [
+        '"""Generated by scripts/gen_background_derivs.py -- do not edit by hand.',
+        "",
+        "Christoffel symbols and their partial derivatives, differentiated",
+        "symbolically from each background metric.",
+        "",
+        "Keyed by a tuple of coordinate indices; each value has shape (4,4,4)",
+        "with layout [lam, mu, nu].",
+        '"""',
+        "",
+        "from __future__ import annotations",
+        "",
+        "import math",
+        "",
+        "import numpy as np",
+        "",
+        "CHRISTOFFEL_ORDERS = (2, 3)",
+        "",
+    ]
+
+    for factory in BACKGROUNDS:
+        spec = factory()
+        coords = spec["coords"]
+        params = spec["params"]
+        g = spec["g"]
+        d = len(coords)
+
+        g_inv = g.inv()
+        dg = [[[sp.diff(g[m, n], coords[s]) for n in range(d)] for m in range(d)] for s in range(d)]
+
+        gamma = [[[None] * d for _ in range(d)] for _ in range(d)]
+        for lam in range(d):
+            for mu in range(d):
+                for nu in range(d):
+                    acc = 0
+                    for s in range(d):
+                        acc += g_inv[lam, s] * (dg[mu][s][nu] + dg[nu][s][mu] - dg[s][mu][nu])
+                    gamma[lam][mu][nu] = sp.together(sp.Rational(1, 2) * acc)
+
+        for order in (0, 1, 2, 3):
+            fname = f"{spec['name']}_gamma" + ("" if order == 0 else f"_d{order}")
+            lines.append("")
+            lines.append(f"def {fname}(coords, params):")
+            lines.append(f'    """d^{order} Gamma for the {spec["name"]} background."""')
+            lines.append("    t, r, theta, phi = coords")
+
+            indices = [()] if order == 0 else list(multi_indices(d, order))
+            all_exprs = []
+            for idx in indices:
+                for lam in range(d):
+                    for mu in range(d):
+                        for nu in range(d):
+                            e = gamma[lam][mu][nu]
+                            if idx:
+                                e = sp.diff(e, *[coords[i] for i in idx])
+                            all_exprs.append(sp.together(e))
+
+            if all(e == 0 for e in all_exprs):
+                lines.append(
+                    f"    return {{idx: np.zeros((4,4,4)) for idx in _CIND_{order}}}"
+                )
+                lines.append("")
+                continue
+
+            if params:
+                pn = [str(p) for p in params]
+                rhs = "params[0]" if len(pn) == 1 else "params"
+                lines.append("    " + ", ".join(pn) + " = " + rhs)
+
+            reps, red = sp.cse(all_exprs, optimizations="basic")
+            if reps:
+                lines.append("")
+                for sym, sub in reps:
+                    lines.append(f"    {sym} = {sp.printing.lambdarepr.lambdarepr(sub)}")
+
+            lines.append("")
+            lines.append("    out = {}")
+            pos = 0
+            per = d * d * d
+            for idx in indices:
+                vals = []
+                for _ in range(per):
+                    e = red[pos]
+                    pos += 1
+                    vals.append("0.0" if e == 0 else f"float({sp.printing.lambdarepr.lambdarepr(e)})")
+                lines.append(f"    out[{idx}] = np.array([{', '.join(vals)}]).reshape(4,4,4)")
+            lines.append("    return out")
+            lines.append("")
+
+    for order in (0, 1, 2, 3):
+        lines.append(f"_CIND_{order} = [")
+        if order == 0:
+            lines.append("    (),")
+        else:
+            for idx in multi_indices(4, order):
+                lines.append(f"    {idx},")
+        lines.append("]")
+        lines.append("")
+
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

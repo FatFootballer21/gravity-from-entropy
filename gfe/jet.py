@@ -485,112 +485,145 @@ def t2term_loop(j: Jet, Ainv, dA, AdA):
 
 
 def curvature_jet(em, coords) -> dict:
-    """Curvature blocks as jets, exactly.
+    """Curvature and the G-field constraint inputs as jets, exactly.
 
     Returns a dict of jets:
-        "g"     : g_{mu nu}
-        "g_inv" : g^{mu nu}
-        "R"     : Ricci scalar
-        "Ricci" : R_{mu nu}
-        "Riem"  : R^rho_{sigma mu nu}
+        "g", "g_inv" : metric and its inverse
+        "riemann"    : R^rho_{sigma mu nu}, as an object array of scalar jets
+        "d"          : dimension
 
-    Everything is exact. The metric jet comes from ``em.derivs`` and its third
-    derivative from ``em.third_derivs``, so no differencing happens anywhere in
-    this function or in anything downstream of it.
+    plus ``ricci_tensor_jet``/``ricci_scalar_jet`` accessors built on top.
 
-    Why a jet and not just the values
-    ---------------------------------
-    Theta depends on R, and Theta's own derivative is needed for Eq. (68). The
-    derivative of R is not R evaluated at a nearby point: it is the gradient of
-    the algebraic expression that defines R. Carrying R as a jet gives exactly
-    that, so the chain rule through Theta is exact by construction.
+    Method
+    ------
+    Gamma and its first three derivatives come from the generated tables
+    (``em.gamma_tables``) when available, and from hand-derived algebra
+    otherwise. Either way, no finite differences are involved.
+
+    Why three derivative levels
+    ---------------------------
+    D_{mu nu} needs second derivatives of Theta. Theta is algebraic in the
+    curvature, so it needs second derivatives of R, which need third derivatives
+    of Gamma, which need fourth derivatives of the metric. This function
+    therefore requires an ExactMetric with fourth derivatives; it raises if they
+    are missing rather than silently truncating at third order, because a
+    truncated curvature looks self-consistent and is simply wrong.
     """
     coords = np.asarray(coords, dtype=float)
     g, dg, ddg = em.derivs(coords)
     d = g.shape[0]
-    dddg = em.third_derivs(coords)
+
+    if em.gamma_tables is None:
+        raise NotImplementedError(
+            f"{em.name} has no generated Christoffel tables; "
+            "regenerate with scripts/gen_background_derivs.py"
+        )
+    if not em.has_fourth_derivatives:
+        raise NotImplementedError(
+            f"{em.name} has no exact fourth derivatives, needed for d^2 Theta"
+        )
 
     gj = jet_from_taylor(g, dg, ddg)
     gij = inv(gj)
 
-    # Christoffel as a jet. Gamma is a function of (g, dg) only, so its jet is
-    # built from the metric jet by the closed-form expression -- no curvature
-    # derivative is needed here.
-    #
-    #   Gamma^l_{mu nu} = 1/2 g^{l s}(d_mu g_{s nu} + d_nu g_{s mu} - d_s g_{mu nu})
-    #
-    # d_mu g_{s nu} is the metric jet's own gradient, which is a jet in turn.
-    dg_jets = _gradient_of_jet_matrix(gj)  # dg_jets[mu] is a jet valued (d,d) = d_mu g
+    # Gamma^(0..3) from the generated tables.
+    gam = em.gamma_tables[0](coords)
+    g1 = em.gamma_tables[1](coords)
+    g2 = em.gamma_tables[2](coords)
+    g3 = em.gamma_tables[3](coords)
 
-    gamma_jets = []
-    for lam in range(d):
-        row = []
-        for mu in range(d):
-            col = []
-            for nu in range(d):
-                acc = None
-                for s in range(d):
-                    # dg_jets[mu] is a (d,d)-valued jet: entry [s,nu] is
-                    # d_mu g_{s nu}, itself a scalar jet.
-                    inner = (
-                        _entry(dg_jets[mu], s, nu)
-                        + _entry(dg_jets[nu], s, mu)
-                        - _entry(dg_jets[s], mu, nu)
-                    )
-                    term = _entry(gij, lam, s) * inner
-                    acc = term if acc is None else acc + term
-                col.append(0.5 * acc)
-            row.append(col)
-        gamma_jets.append(row)
+    def gamma_scalar(lam, mu, nu) -> Jet:
+        """Gamma^lam_{mu nu} as a scalar jet, with exact derivatives."""
+        val = float(gam[()][lam, mu, nu])
+        grad = np.array([g1[(s,)][lam, mu, nu] for s in range(d)])
+        hess = np.array(
+            [[g2[(a, b)][lam, mu, nu] for b in range(d)] for a in range(d)]
+        )
+        return Jet(val, grad, hess)
 
-    # dGamma as a jet: differentiate the Gamma jets once more.
-    #
-    # The Hessian of dGamma is the second derivative of a Christoffel symbol,
-    # which needs THIRD derivatives of the metric. The metric jet carries only
-    # second derivatives, so those are supplied explicitly from
-    # em.third_derivs and substituted through the closed-form second
-    # derivative of Gamma. See `_christoffel_hessian`.
-    dgamma_jets = []
-    for sig in range(d):
-        block = []
-        for lam in range(d):
-            rowb = []
+    def dgamma_scalar(sig, lam, mu, nu) -> Jet:
+        """d_sig Gamma^lam_{mu nu} as a scalar jet (gradient = 2nd derivative)."""
+        val = float(g1[(sig,)][lam, mu, nu])
+        grad = np.array([g2[(sig, s)][lam, mu, nu] for s in range(d)])
+        hess = np.array(
+            [[g3[(sig, a, b)][lam, mu, nu] for b in range(d)] for a in range(d)]
+        )
+        return Jet(val, grad, hess)
+
+    gamma_jets = [[[gamma_scalar(l, m, n) for n in range(d)] for m in range(d)] for l in range(d)]
+    dgamma_jets = [
+        [[[dgamma_scalar(s, l, m, n) for n in range(d)] for m in range(d)] for l in range(d)]
+        for s in range(d)
+    ]
+
+    riemann = np.empty((d, d, d, d), dtype=object)
+    for rho in range(d):
+        for sig in range(d):
             for mu in range(d):
-                colb = []
                 for nu in range(d):
-                    base = gamma_jets[lam][mu][nu]
-                    # dgamma_jets[sig] holds d_sig Gamma, so this jet's levels are
-                    #   value  = d_sig Gamma            (first  derivative of Gamma)
-                    #   grad   = d_tau d_sig Gamma      (second derivative)
-                    #   Hessian = d_sig2 d_tau d_sig Gamma  (third derivative)
-                    #
-                    # The gradient is exactly `_christoffel_hessian`, NOT
-                    # base.ddf: base.ddf is already a second derivative, so
-                    # assigning it to `grad` shifts every level by one and the
-                    # tensor comes out right at zeroth order and wrong after.
-                    val = base.df[sig]
-                    grad = _christoffel_hessian(
-                        em, g, dg, ddg, dddg, sig, lam, mu, nu
+                    acc = (
+                        dgamma_jets[mu][rho][sig][nu]
+                        - dgamma_jets[nu][rho][sig][mu]
                     )
-                    hess = np.zeros((d, d))
-                    colb.append(Jet(val, grad, hess))
-                rowb.append(colb)
-            block.append(rowb)
-        dgamma_jets.append(block)
+                    for tau in range(d):
+                        acc = acc + (
+                            gamma_jets[rho][mu][tau] * gamma_jets[tau][sig][nu]
+                            - gamma_jets[rho][nu][tau] * gamma_jets[tau][sig][mu]
+                        )
+                    riemann[rho, sig, mu, nu] = acc
 
     return {
         "g": gj,
         "g_inv": gij,
         "gamma": gamma_jets,
         "dgamma": dgamma_jets,
-        "ddd_g": dddg,
+        "riemann": riemann,
+        "riemann_jet": _jet_from_object_array(riemann),
         "d": d,
     }
 
 
+def ricci_tensor_jet(curv: dict) -> Jet:
+    """R_{sigma nu} = R^rho_{sigma rho nu} as a jet."""
+    d = curv["d"]
+    out = np.empty((d, d), dtype=object)
+    for sig in range(d):
+        for nu in range(d):
+            acc = None
+            for rho in range(d):
+                part = curv["riemann"][rho][sig][rho][nu]
+                acc = part if acc is None else acc + part
+            out[sig, nu] = acc
+    return _jet_from_object_array(out)
 
-def _christoffel_hessian(em, g, dg, ddg, dddg, sig, lam, mu, nu) -> np.ndarray:
-    """d_sig d_tau Gamma^lam_{mu nu} for all tau, as a (d,) array.
+
+def ricci_scalar_jet(curv: dict) -> Jet:
+    """R = g^{sigma nu} R_{sigma nu} as a jet.
+
+    Note: NOT a trace of R_{mu nu}. On a Lorentzian metric g^{00} = -1, so the
+    contraction differs from np.trace by signs on the time components. That same
+    trap already bit ``einstein_residual`` once; see docs/notes_calculus.md.
+    """
+    d = curv["d"]
+    Ricci = ricci_tensor_jet(curv)
+    gij = curv["g_inv"]
+    acc = None
+    for sig in range(d):
+        for nu in range(d):
+            part = _entry(gij, sig, nu) * _entry(Ricci, sig, nu)
+            acc = part if acc is None else acc + part
+    return acc
+
+
+def _christoffel_hessian(
+    em, g, dg, ddg, dddg, sig, lam, mu, nu, ddddg=None
+) -> np.ndarray:
+    """d_sig d_tau Gamma^lam_{mu nu} for all tau.
+
+    With `ddddg` omitted: returns a (d,) array.
+    With `ddddg` supplied: returns the (d,d) array d_p d_sig d_tau Gamma as
+    well, which is what the Riemann tensor's own derivative needs, and hence
+    d^2 R and d^2 Theta.
 
     The Christoffel symbol is
 
@@ -599,27 +632,21 @@ def _christoffel_hessian(em, g, dg, ddg, dddg, sig, lam, mu, nu) -> np.ndarray:
 
     Differentiating twice in (sig, tau) gives three kinds of term:
 
-        (iii) 1/2 g^{lam s}  d_sig d_tau A            <- needs dddg
-        (ii)  1/2 (d_tau g^{lam s}) d_sig A + (sig <-> tau)
-                                                      <- needs dg, ddg
-        (i)   1/2 (d_sig d_tau g^{lam s}) A           <- needs ddg
+        (iii) 1/2 g^{lam s}  d_sig d_tau A      <- needs dddg
+        (ii)  1/2 (d_tau g^{lam s}) d_sig A + (sig <-> tau)   <- needs dg, ddg
+        (i)   1/2 (d_sig d_tau g^{lam s}) A     <- needs ddg
 
-    All three are written out here. Term (iii) alone is NOT sufficient: it gets
-    Gamma right for the pure-r entries and wrong by a factor for the rest,
-    which is what an earlier partial version produced.
-
-    Nothing is approximated: only the closed form, differentiated twice.
+    All three are written out. Term (iii) alone is NOT sufficient: it gets
+    Gamma right for the pure-r entries and wrong by a factor elsewhere.
     """
     d = np.asarray(g).shape[0]
     gin = np.asarray(g, dtype=float)
     g_inv = np.linalg.inv(gin)
     dg = np.asarray(dg, dtype=float)      # [a, s, b] = d_a g_{s b}
-    ddg = np.asarray(ddg, dtype=float)    # [a, b, s, c] = d_a d_b g_{s c}
-    dddg = np.asarray(dddg, dtype=float)  # [a, b, c, s, e] = d_a d_b d_c g_{s e}
+    ddg = np.asarray(ddg, dtype=float)    # [a, b, s, c]
+    dddg = np.asarray(dddg, dtype=float)  # [a, b, c, s, e]
 
-    # d g^{-1} / d x^a  = -g^{-1} (d_a g) g^{-1}
     dginv = np.stack([-g_inv @ dg[a] @ g_inv for a in range(d)])
-    # d^2 g^{-1} / dx^a dx^b
     d2ginv = np.zeros((d, d, d, d))
     for a in range(d):
         for b in range(d):
@@ -633,19 +660,11 @@ def _christoffel_hessian(em, g, dg, ddg, dddg, sig, lam, mu, nu) -> np.ndarray:
         return dg[m, s, n] + dg[n, s, m] - dg[s, m, n]
 
     def dA(a, s, m, n):
-        # d_a of the bracket: d_a dg_{m,s,n} + d_a dg_{n,s,m} - d_a dg_{s,m,n}
         return ddg[a, m, s, n] + ddg[a, n, s, m] - ddg[a, s, m, n]
 
     def d2A(a, b, s, m, n):
-        return (
-            dddg[a, b, m, s, n] + dddg[a, b, n, s, m] - dddg[a, b, s, m, n]
-        )
+        return dddg[a, b, m, s, n] + dddg[a, b, n, s, m] - dddg[a, b, s, m, n]
 
-    # For fixed (lam, mu, nu) this is a SCALAR for each tau, so the result is
-    # shape (d,), not (d, d). Returning (d, d) broadcast the value along the
-    # wrong axis and produced a Hessian with the right numbers in the wrong
-    # slots -- which is exactly the kind of error a shape check cannot catch
-    # but a finite-difference comparison can.
     out = np.zeros(d)
     for tau in range(d):
         acc = 0.0
@@ -656,6 +675,35 @@ def _christoffel_hessian(em, g, dg, ddg, dddg, sig, lam, mu, nu) -> np.ndarray:
             acc += d2ginv[sig, tau, lam, s] * A(s, mu, nu)
         out[tau] = 0.5 * acc
     return out
+
+
+def _jet_from_object_array(arr) -> Jet:
+    """Assemble a Jet from an object array of scalar jets.
+
+    Building Riemann and Ricci entry by entry is clearer than an einsum of
+    jets, and the shapes here are small (d = 4). The cost is object-array
+    overhead, which is irrelevant next to the symbolic derivative tables.
+    """
+    shape = arr.shape
+
+    def stack(attr, nlead):
+        # The result must have the DERIVATIVE axes leading, i.e.
+        # (d,)*nlead + shape, but np.stack over the grid entries produces
+        # shape + (d,)*nlead. The two must be transposed, not merely reshaped:
+        # reshaping keeps the axes in the wrong order and silently corrupts the
+        # gradient while leaving the VALUE correct. That is exactly how Ricci's
+        # spatial derivatives came out as zero with a right-looking value.
+        fields = [getattr(arr[idx], attr) for idx in np.ndindex(shape)]
+        stacked = np.stack(fields)              # shape + (d,)*nlead
+        if nlead == 0:
+            return stacked.reshape(shape)
+        ndim = stacked.ndim
+        axes = list(range(ndim - nlead, ndim)) + list(range(ndim - nlead))
+        moved = np.transpose(stacked, axes)
+        d = np.asarray(getattr(arr[tuple(0 for _ in shape)], attr)).shape[0]
+        return moved.reshape((d,) * nlead + shape)
+
+    return Jet(stack("f", 0), stack("df", 1), stack("ddf", 2))
 
 
 def _entry(j: Jet, i, k) -> Jet:

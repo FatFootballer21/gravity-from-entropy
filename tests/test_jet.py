@@ -12,6 +12,11 @@ import numpy as np
 import pytest
 import sympy as sp
 
+from gfe.derivatives import (
+    frw_exact_powerlaw,
+    ricci_scalar_exact,
+    schwarzschild_exact,
+)
 from gfe.jet import (
     Jet,
     constant,
@@ -335,3 +340,87 @@ def test_curvature_jet_levels_are_not_shifted():
     # the first derivative stored in its value slot.
     j = cj["dgamma"][2][1][3][3]
     assert abs(j.f - j.df[2]) > 1e-6, "value and gradient slots look aligned; levels may be shifted"
+
+
+# --------------------------------------------------------------------------
+# Object-array assembly and curvature derivatives
+# --------------------------------------------------------------------------
+
+
+def test_jet_from_object_array_leads_with_derivative_axes():
+    """Regression: reshaping instead of transposing left values right, gradients wrong.
+
+    np.stack over grid entries lays the axes out as value_shape + (d,)*nlead, but
+    a Jet needs (d,)*nlead + value_shape. Reshaping between the two keeps the
+    axes in the wrong order, which corrupts every gradient while the value stays
+    correct. That bug made the spatial derivatives of the Ricci tensor come out
+    exactly zero on FRW.
+    """
+    from gfe.jet import Jet, _jet_from_object_array
+
+    d = 3
+    arr = np.empty((2, 2), dtype=object)
+    for i in range(2):
+        for j in range(2):
+            grad = np.array([float(i + 10 * k) for k in range(d)])
+            arr[i, j] = Jet(np.array(float(10 * i + j)), grad, np.zeros((d, d)))
+
+    J = _jet_from_object_array(arr)
+
+    assert J.f.shape == (2, 2)
+    assert J.df.shape == (d, 2, 2)
+    assert J.ddf.shape == (d, d, 2, 2)
+    for i in range(2):
+        for j in range(2):
+            for mu in range(d):
+                assert J.df[mu, i, j] == pytest.approx(i + 10 * mu)
+
+
+@pytest.mark.parametrize(
+    "make,point",
+    [
+        (lambda: schwarzschild_exact(1.0), (0.0, 4.0, 1.1, 0.3)),
+        (lambda: frw_exact_powerlaw(1.0, 2 / 3.0, 1.0), (2.0, 0.2, -0.1, 0.4)),
+    ],
+)
+def test_first_and_second_derivative_of_ricci_scalar(make, point):
+    """d R and d^2 R against finite differences of the exact closed form.
+
+    d^2 R is the quantity PLAN.md 1.1b blocked on: it needs d^3 Gamma, which
+    needs d^4 g. Before the fourth-derivative codegen the jet returned 0.9259
+    where the truth was 0.5.
+    """
+    from gfe.jet import curvature_jet, ricci_scalar_jet
+
+    em = make()
+    pt = np.array(point)
+    R = ricci_scalar_jet(curvature_jet(em, pt))
+
+    h = 1e-4
+    f = lambda c: ricci_scalar_exact(em, c)
+
+    for a in range(4):
+        e = h * np.eye(4)[a]
+        num = (f(pt + e) - f(pt - e)) / (2 * h)
+        assert R.df[a] == pytest.approx(num, abs=1e-6)
+
+    for a in range(4):
+        for b in range(4):
+            ea, eb = h * np.eye(4)[a], h * np.eye(4)[b]
+            num = (
+                f(pt + ea + eb) - f(pt + ea - eb) - f(pt - ea + eb) + f(pt - ea - eb)
+            ) / (4 * h * h)
+            assert R.ddf[a, b] == pytest.approx(num, abs=1e-5)
+
+
+def test_second_derivative_of_ricci_on_power_law_frw_is_not_half():
+    """The specific value that exposed the missing fourth derivative.
+
+    For a = t^(2/3) at t = 2 the true d^2 R/dt^2 is 1/2; the truncated jet gave
+    0.9259. Pinning the number keeps the fix from silently regressing.
+    """
+    from gfe.jet import curvature_jet, ricci_scalar_jet
+
+    em = frw_exact_powerlaw(1.0, 2 / 3.0, 1.0)
+    R = ricci_scalar_jet(curvature_jet(em, np.array([2.0, 0.2, -0.1, 0.4])))
+    assert R.ddf[0, 0] == pytest.approx(0.5, abs=1e-8)

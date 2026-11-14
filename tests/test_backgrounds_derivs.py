@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from gfe.backgrounds_derivs import (
-    THIRD_DERIV_ORDER,
+    DERIV_ORDER,
     flat_ddd,
     frw_linear_ddd,
     frw_powerlaw_ddd,
@@ -90,7 +90,7 @@ def test_generated_table_has_every_multi_index():
 
 
 def test_order_matches_the_derivative_layer():
-    assert THIRD_DERIV_ORDER == 3
+    assert DERIV_ORDER == 4
 
 
 # --------------------------------------------------------------------------
@@ -251,3 +251,136 @@ def test_generated_module_is_up_to_date():
         f"stdout: {proc.stdout}\nstderr: {proc.stderr}\n"
         "Regenerate with: python3 scripts/gen_background_derivs.py"
     )
+
+
+# --------------------------------------------------------------------------
+# Fourth derivatives
+# --------------------------------------------------------------------------
+
+
+def _fd_ddd(em, coords, axis, h=1e-4):
+    """Richardson-extrapolated FD of the exact dddmetric."""
+    d = len(coords)
+    e = np.eye(d)[axis]
+
+    def central(step):
+        return (em.dddmetric(coords + step * e) - em.dddmetric(coords - step * e)) / (
+            2.0 * step
+        )
+
+    return (4.0 * central(h / 2.0) - central(h)) / 3.0
+
+
+@pytest.mark.parametrize("r", [4.0, 10.0])
+def test_schwarzschild_fourth_derivatives(r):
+    from gfe.backgrounds_derivs import schwarzschild_dddd
+
+    em = schwarzschild_exact(1.0)
+    coords = np.array([0.0, r, 1.1, 0.3])
+    table = schwarzschild_dddd(tuple(coords), (1.0,))
+
+    worst = 0.0
+    for a in range(4):
+        num = _fd_ddd(em, coords, a)
+        for b in range(4):
+            for c in range(4):
+                for e in range(4):
+                    ref = num[b, c, e]
+                    scale = max(np.max(np.abs(ref)), 1.0)
+                    worst = max(worst, np.max(np.abs(table[(a, b, c, e)] - ref)) / scale)
+    assert worst < 1e-6, worst
+
+
+def test_schwarzschild_fourth_derivative_matches_sympy_component():
+    """d^4(-f)/dr^4 = 3 Rs / r^5 * ... ; at Rs=1, r=4 the value is 3/128."""
+    from gfe.backgrounds_derivs import schwarzschild_dddd
+
+    table = schwarzschild_dddd((0.0, 4.0, 1.1, 0.3), (1.0,))
+    assert table[(1, 1, 1, 1)][0, 0] == pytest.approx(3.0 / 128.0, rel=1e-12)
+    # d^4(1/f)/dr^4 at r=4 is 0.0987654321...
+    assert table[(1, 1, 1, 1)][1, 1] == pytest.approx(0.0987654320987654, rel=1e-12)
+
+
+def test_fourth_derivatives_vanish_for_linear_and_flat():
+    from gfe.backgrounds_derivs import flat_dddd, frw_linear_dddd
+
+    for v in flat_dddd((0.0, 1.0, 2.0, 3.0), ()).values():
+        assert np.max(np.abs(v)) == 0.0
+    # a = a0 + H t  =>  a^2 is quadratic  =>  every fourth derivative vanishes.
+    for v in frw_linear_dddd((0.5, 0.2, -0.1, 0.4), (1.0, 0.7)).values():
+        assert np.max(np.abs(v)) == 0.0
+
+
+def test_exact_metrics_expose_fourth_derivatives():
+    for em in (
+        flat_metric(),
+        schwarzschild_exact(1.0),
+        frw_exact(1.0, 0.7),
+        frw_exact_powerlaw(1.0, 0.7, 1.0),
+    ):
+        assert em.has_fourth_derivatives, em.name
+        # r must differ from Rs, or the generated r-Rs denominators blow up.
+        assert em.fourth_derivs(np.array([1.5, 4.0, 1.1, 0.3])).shape == (4, 4, 4, 4, 4, 4)
+
+
+# --------------------------------------------------------------------------
+# Generated Christoffel tables
+# --------------------------------------------------------------------------
+
+
+def test_generated_gamma_matches_the_derivative_layer():
+    from gfe.backgrounds_christoffel import schwarzschild_gamma, schwarzschild_gamma_d1
+    from gfe.derivatives import christoffel_exact
+
+    em = schwarzschild_exact(1.0)
+    pt = np.array([0.0, 4.0, 1.1, 0.3])
+    par = (1.0,)
+
+    gam, dgam = christoffel_exact(em, pt)
+    assert np.max(np.abs(schwarzschild_gamma(tuple(pt), par)[()] - gam)) < 1e-14
+    d1 = schwarzschild_gamma_d1(tuple(pt), par)
+    assert max(np.max(np.abs(d1[(s,)] - dgam[s])) for s in range(4)) < 1e-13
+
+
+@pytest.mark.parametrize(
+    "mod,prefix,params,coords",
+    [
+        ("schwarzschild", "schwarzschild", (1.0,), (0.0, 4.0, 1.1, 0.3)),
+        ("frw_powerlaw", "frw_powerlaw", (1.0, 2 / 3.0, 1.0), (2.0, 0.2, -0.1, 0.4)),
+    ],
+)
+def test_generated_gamma_derivative_levels_are_consistent(mod, prefix, params, coords):
+    """Each generated level must equal the finite difference of the one below.
+
+    This is the check that catches an accidentally transposed index in the
+    codegen, which would give a tensor right in magnitude and wrong in
+    structure.
+    """
+    import importlib
+
+    bc = importlib.import_module("gfe.backgrounds_christoffel")
+    pt = np.array(coords)
+    h = 1e-5
+    levels = {
+        k: getattr(bc, f"{prefix}_gamma" + ("" if k == 0 else f"_d{k}"))
+        for k in (0, 1, 2, 3)
+    }
+    for k in (1, 2):
+        lo, hi = levels[k], levels[k + 1]
+        worst = 0.0
+        for idx in hi(tuple(pt), params):
+            # Index convention: level-(k+1) key (a, b, ...) means d_a of the
+            # level-k key (b, ...). The derivative index LEADS (idx[0]) and the
+            # remaining indices name the lower-level entry (idx[1:]).
+            a = idx[0]
+            e = h * np.eye(4)[a]
+            lo_key = idx[1:]
+            num = (
+                lo(tuple(pt + e), params)[lo_key]
+                - lo(tuple(pt - e), params)[lo_key]
+            ) / (2 * h)
+            if True:
+                ref = hi(tuple(pt), params)[idx]
+                scale = max(np.max(np.abs(ref)), 1.0)
+                worst = max(worst, np.max(np.abs(num - ref)) / scale)
+        assert worst < 1e-5, (k, worst)

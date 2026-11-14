@@ -70,19 +70,32 @@ class ExactMetric:
         Used in error messages and test output.
     """
 
-    def __init__(self, metric, dmetric, ddmetric, name: str = "<unnamed>", dddmetric=None):
+    def __init__(self, metric, dmetric, ddmetric, name: str = "<unnamed>", dddmetric=None,
+                 ddddmetric=None):
         self.metric = metric
         self.dmetric = dmetric
         self.ddmetric = ddmetric
+        # Fourth derivatives are needed for the SECOND derivative of Theta:
+        # D_{mu nu} differentiates Theta twice, Theta is algebraic in R, and
+        # d^2 R needs d^3 Gamma, which needs d^4 g. See PLAN.md 1.1b.
+        self.ddddmetric = ddddmetric
         # Third derivatives are needed only to differentiate the G-field
         # constraint (PLAN.md 1.1b). They are generated symbolically by
         # scripts/gen_background_derivs.py rather than hand-derived.
         self.dddmetric = dddmetric
         self.name = name
+        # Optional generated Christoffel derivatives, keyed by order 0..3.
+        # When present, gfe.jet.curvature_jet uses them instead of hand-derived
+        # algebra.
+        self.gamma_tables = None
 
     @property
     def has_third_derivatives(self) -> bool:
         return self.dddmetric is not None
+
+    @property
+    def has_fourth_derivatives(self) -> bool:
+        return self.ddddmetric is not None
 
     def __call__(self, coords) -> np.ndarray:
         return self.metric(np.asarray(coords, dtype=float))
@@ -107,14 +120,70 @@ class ExactMetric:
             )
         return self.dddmetric(np.asarray(coords, dtype=float))
 
+    def fourth_derivs(self, coords) -> np.ndarray:
+        """d^4 g / dx^a dx^b dx^c dx^e at coords, shape (d,d,d,d,d,d).
+
+        Needed for the second derivative of the G-field constraint. Raises if
+        unavailable rather than returning zeros: a silently-zero fourth
+        derivative makes Theta's Hessian look plausible while being wrong.
+        """
+        if self.ddddmetric is None:
+            raise NotImplementedError(
+                f"{self.name} has no exact fourth derivatives; "
+                "regenerate with scripts/gen_background_derivs.py"
+            )
+        return self.ddddmetric(np.asarray(coords, dtype=float))
+
     def __repr__(self) -> str:
         return f"ExactMetric({self.name})"
+
+
+
+def _attach_gamma_tables(em: ExactMetric, background: str, params: list) -> ExactMetric:
+    """Attach generated Christoffel derivatives to an ExactMetric.
+
+    When present, `gfe.jet.curvature_jet` takes Gamma and its derivatives from
+    these tables instead of hand-derived algebra. That matters at third order:
+    d^3 Gamma is 64 index combinations times three metric-derivative levels, and
+    hand-writing it is exactly what PLAN.md 1.1b chose codegen to avoid.
+    """
+    from . import backgrounds_christoffel as bc
+
+    def table(order):
+        name = f"{background}_gamma" if order == 0 else f"{background}_gamma_d{order}"
+        fn = getattr(bc, name, None)
+        if fn is None:
+            return None
+        return lambda coords: fn(tuple(np.asarray(coords, dtype=float)), tuple(params))
+
+    em.gamma_tables = {k: table(k) for k in (0, 1, 2, 3)}
+    return em
 
 
 
 # --------------------------------------------------------------------------
 # Third derivatives from the generated tables
 # --------------------------------------------------------------------------
+
+
+def _fourth_from_table(fn, params, d: int = 4):
+    """Adapt a generated 4th-order table (keyed by 4-tuples) to a 6-index array."""
+
+    def ddddmetric(coords):
+        if d != 4:
+            raise NotImplementedError(
+                "generated fourth derivatives are available for d = 4 only"
+            )
+        table = fn(tuple(np.asarray(coords, dtype=float)), tuple(params))
+        out = np.zeros((d, d, d, d, d, d))
+        for a in range(d):
+            for b in range(d):
+                for c in range(d):
+                    for e in range(d):
+                        out[a, b, c, e] = table[(a, b, c, e)]
+        return out
+
+    return ddddmetric
 
 
 def _third_from_table(fn, params, d: int = 4):
@@ -165,7 +234,13 @@ def flat_metric(d: int = 4) -> ExactMetric:
     def dddmetric(coords):
         return np.zeros((d, d, d, d, d))
 
-    return ExactMetric(metric, dmetric, ddmetric, name=f"flat(d={d})", dddmetric=dddmetric)
+    def ddddmetric(coords):
+        return np.zeros((d, d, d, d, d, d))
+
+    return ExactMetric(
+        metric, dmetric, ddmetric, name=f"flat(d={d})",
+        dddmetric=dddmetric, ddddmetric=ddddmetric,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -246,11 +321,17 @@ def schwarzschild_exact(Rs: float = 1.0) -> ExactMetric:
         out[2, 2, 3, 3] = 2.0 * r * r * (c * c - s * s)
         return out
 
-    from .backgrounds_derivs import schwarzschild_ddd
+    from .backgrounds_derivs import schwarzschild_ddd, schwarzschild_dddd
 
-    ddd = _third_from_table(schwarzschild_ddd, [float(Rs)])
-    return ExactMetric(
-        metric, dmetric, ddmetric, name=f"schwarzschild(Rs={Rs})", dddmetric=ddd
+    params = [float(Rs)]
+    return _attach_gamma_tables(
+        ExactMetric(
+            metric, dmetric, ddmetric, name=f"schwarzschild(Rs={Rs})",
+            dddmetric=_third_from_table(schwarzschild_ddd, params),
+            ddddmetric=_fourth_from_table(schwarzschild_dddd, params),
+        ),
+        "schwarzschild",
+        params,
     )
 
 
@@ -303,11 +384,17 @@ def frw_exact(a0: float = 1.0, H: float = 0.0, k: int = 0) -> ExactMetric:
             out[0, 0, i, i] = 2.0 * H * H
         return out
 
-    from .backgrounds_derivs import frw_linear_ddd
+    from .backgrounds_derivs import frw_linear_ddd, frw_linear_dddd
 
-    ddd = _third_from_table(frw_linear_ddd, [float(a0), float(H)])
-    return ExactMetric(
-        metric, dmetric, ddmetric, name=f"frw(a0={a0}, H={H})", dddmetric=ddd
+    params = [float(a0), float(H)]
+    return _attach_gamma_tables(
+        ExactMetric(
+            metric, dmetric, ddmetric, name=f"frw(a0={a0}, H={H})",
+            dddmetric=_third_from_table(frw_linear_ddd, params),
+            ddddmetric=_fourth_from_table(frw_linear_dddd, params),
+        ),
+        "frw_linear",
+        params,
     )
 
 
@@ -350,11 +437,17 @@ def frw_exact_powerlaw(a0: float = 1.0, n: float = 0.5, t0: float = 1.0) -> Exac
             out[0, 0, i, i] = 2.0 * (ap * ap + a * app)
         return out
 
-    from .backgrounds_derivs import frw_powerlaw_ddd
+    from .backgrounds_derivs import frw_powerlaw_ddd, frw_powerlaw_dddd
 
-    ddd = _third_from_table(frw_powerlaw_ddd, [float(a0), float(n), float(t0)])
-    return ExactMetric(
-        metric, dmetric, ddmetric, name=f"frw_pl(n={n})", dddmetric=ddd
+    params = [float(a0), float(n), float(t0)]
+    return _attach_gamma_tables(
+        ExactMetric(
+            metric, dmetric, ddmetric, name=f"frw_pl(n={n})",
+            dddmetric=_third_from_table(frw_powerlaw_ddd, params),
+            ddddmetric=_fourth_from_table(frw_powerlaw_dddd, params),
+        ),
+        "frw_powerlaw",
+        params,
     )
 
 
