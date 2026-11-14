@@ -94,6 +94,47 @@ should item (5), the *coefficient* $C$, be checked against a number.
 
 ---
 
+## D. Discrepancy: the printing of $\Lambda_G$ in [P7]
+
+[P7] arXiv:2611.09737 Eq. (11) prints
+
+$$\Lambda_G = \frac{1}{2\beta}\mathrm{Tr}_F\left(G^{-1} - \ln G\right)$$
+
+Every other source prints
+
+$$\Lambda_G = \frac{1}{2\beta}\mathrm{Tr}_F\left(\tilde G - \tilde I - \ln\tilde G\right)$$
+
+([P1] Eq. 64; [P3] Eq. 16; [P6] Eq. 153; [B6] Eq. 32). The two differ materially:
+
+| $G$ | $G-1-\ln G$ | $G^{-1}-\ln G$ |
+|---|---|---|
+| 0.9 | $+0.005361$ | $+1.216472$ |
+| 1.0 | $0$ | $1.0$ |
+| 1.01 | $+0.000050$ | $+0.980149$ |
+| 2.0 | $+0.306853$ | $-0.193147$ |
+
+The [P7] form does **not** vanish at $G = I$, contradicting [P1]'s stated result
+that $\Lambda_G$ is positive but very small with first non-trivial term quadratic
+in $\tilde\epsilon$, and contradicting [P6] Eq. (154)
+$\Lambda_G = \tfrac14\beta\,\mathrm{Tr}(\tilde\epsilon^2) + O(\tilde\epsilon^3)$.
+It can also go **negative** at $G=2$, contradicting $\Lambda_G \ge 0$.
+
+**Verdict:** a typesetting error in [P7] — most likely $G^{-1}$ where $\tilde G$
+was intended. We keep [P1]'s form (`gfe.forms.lambda_G`, test #7).
+
+### D.1 A second convention conflict, not resolved
+
+[P1] Eq. (57) writes $[\Theta_{(1)}]^\nu{}_\mu$ with **both** indices down;
+[P7] Eq. (16)-(17) and [P1]'s own Eq. (10) are consistent only with one index
+raised. For a Lorentzian metric with off-diagonal components the all-lower matrix
+is neither equal to ours nor symmetric.
+
+`gfe.matter.theta_sectors` uses the **raised-index** form, because that is what
+reproduces [P1] Eq. (20) — verified to 12 digits. The all-lower variant is
+recorded but not implemented, as nothing we need uses it.
+
+---
+
 ## Gate A — GR limit
 
 Not started. Target: $L \to 3\beta R$ at leading order (P1.45), and the

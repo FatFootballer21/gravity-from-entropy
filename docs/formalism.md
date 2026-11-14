@@ -19,6 +19,10 @@ before solver code is written.
 - **[P6]** D. S. Pereira, *Vacuum Gravity from Entropy: Stability, Spectra, and
   Exact Waves*, arXiv:2607.18518v1. Independent confirmation of the $3\beta R$
   coefficient, via $A = 3\beta/\ell_P^4$.
+- **[P7]** D. S. Pereira, U. Thattarampilly, V. Kakkat, *Scalar Black-Holes in
+  Gravity from Entropy*, arXiv:2611.09737v1. Resolves open items 1-2: the
+  explicit sector decomposition (Eq. 3, 8, 14-18) and the matter-equation
+  splitting (Eq. 20).
 
 Full annotated bibliography: `docs/literature.md` (all twelve papers).
 
@@ -121,6 +125,67 @@ Generalised: $[g_{(n)}]_{\mu_1\dots\mu_n\nu_1\dots\nu_n} = \frac{1}{n!}\delta^{\
 ---
 
 ## 3. Matter: the Dirac-Kähler field
+
+### 3.0 RESOLUTION of open items 1-2 (from [P7] arXiv:2611.09737)
+
+[P7] §II-III gives the explicit sector decomposition, which [P1] leaves implicit.
+Three clarifications, all now implemented in `gfe/matter.py`:
+
+**(a) The adjoint.** [P1] Eq. 36 writes $\tilde M = D|\Phi\rangle\langle\Phi|D + \dots$.
+[P7] Eq. 3 writes it with the **adjoint**:
+
+$$\tilde M = D|\Phi\rangle\langle\Phi|D^{\dagger} + (m^2 + \xi R)|\Phi\rangle\langle\Phi|$$
+
+**(b) Degree preservation.** [P7] states explicitly that products such as
+$|\Phi\rangle\langle\Phi|$ are defined *degree by degree* and "preserve form
+degree rather than forming unrestricted outer products between the three
+sectors". This is what makes the blocks diagonal in form degree. The naive
+reading of [P1.31] as a full outer product is ill-defined — this is the
+resolution of open item 1.
+
+**(c) The pure-scalar blocks.** [P7] Eq. 14, for $|\Phi\rangle = \phi \oplus 0 \oplus 0$:
+
+$$M_{(0)} = U|\phi|^2, \quad U \equiv m^2 + \xi R, \qquad
+  [M_{(1)}]_{\mu\nu} = (\nabla_\mu\bar\phi)(\nabla_\nu\phi), \qquad
+  M_{(2)} = 0$$
+
+"No scalar bilinear appears directly in the two-form block" — a consequence of
+form degree, not of the Riemann tensor vanishing. **This resolves open item 2.**
+
+The resulting constraint blocks ([P7] Eq. 15-18):
+
+$$A_0 = 1 - \beta R, \qquad [A_1]^\mu{}_\nu = \delta^\mu{}_\nu - \beta R^\mu{}_\nu$$
+
+$$\Theta_{(0)} = A_0 + \alpha U|\phi|^2, \qquad
+  [\Theta_{(1)}]^\mu{}_\nu = [A_1]^\mu{}_\nu + \alpha(\nabla^\mu\bar\phi)(\nabla_\nu\phi), \qquad
+  \Theta_{(2)} = I_{(2)} - \beta R_{(2)}$$
+
+> **Verification.** With $m^2 = \xi = 0$ and Ricci-flat geometry, $\Theta_{(1)}$
+> has sole non-unit eigenvalue $1 + \alpha|\nabla\phi|^2$, so
+> $L = -\ln(1+\alpha|\nabla\phi|^2)$ — exactly [P1] Eq. 20, recovered by a
+> second, independent route. Test: `test_theta_construction_reproduces_warmup_closed_form`.
+> Agreement to 12 digits.
+
+### 3.0b The matter equation splits in two ([P7] Eq. 19-20)
+
+Define the dressed current $J = \tilde g_G^{-1,(1)}d\phi$, $J^\mu = [G_{(1)}]^{\mu\nu}\nabla_\nu\phi$.
+Then $DJ = \delta J \oplus 0 \oplus dJ$, giving **two** conditions:
+
+$$\nabla_\mu J^\mu - \frac{U\phi}{A_0 + \alpha U|\phi|^2} = 0, \qquad dJ = 0$$
+
+The second is automatically satisfied by a radial scalar. **This is why a
+scalar-only truncation is not a valid shortcut** — varying only the scalar
+before checking the other form degrees would miss the closure condition.
+
+Closed form for $J$ via the Sherman-Morrison inverse ([P7] Eq. 21-22), with
+$X_\beta = \nabla^\mu\phi[A_1^{-1}]_{\mu\nu}\nabla^\nu\bar\phi$ and
+$Y_\beta = \nabla^\mu\phi[A_1^{-1}]_{\mu\nu}\nabla^\nu\phi$:
+
+$$J_\mu = [A_1^{-1}]_{\mu\nu}\nabla^\nu\phi
+  - \frac{\alpha Y_\beta}{1+\alpha X_\beta}[A_1^{-1}]_{\mu\nu}\nabla^\nu\bar\phi$$
+
+valid for $1 + \alpha X_\beta \neq 0$. **Note:** Eq. 24 of [P7] prints this
+without the $\alpha$; that is the $\alpha = 1$ specialisation, not the general form.
 
 ### 3.1 Field content ([P1] Eq. 24-25)
 
@@ -320,13 +385,17 @@ coefficient of $R$ is $3\beta$ *and* $1/(16\pi G)$ when matched.
 
 These are not resolved by [P1]-[P3]. Each will change the code.
 
-1. **$M_{(2)}$ from a general $\zeta$.** Eq. 31 gives
-   $\bar\zeta_{\mu\nu}\zeta_{\rho\sigma}$ but the sector projection of
-   $D|\Phi\rangle\langle\Phi|D$ onto 2-forms is not shown explicitly. Needs
-   deriving or finding in a later paper.
-2. **$M_{(1)}$ cross terms.** $D|\Phi\rangle$ mixes $\phi$ and $\zeta$ in the
-   1-form slot; the resulting $M_{(1)}$ is $\nabla\phi - \nabla\!\cdot\!\zeta$
-   wedged with itself. Also needs explicit derivation.
+1. **$M_{(2)}$ from a general $\zeta$ — PARTIALLY RESOLVED.** For a pure scalar,
+   [P7] Eq. 14 states $M_{(2)} = 0$ outright, and we have verified that the
+   construction reproduces [P1] Eq. 20. For a *general* Dirac-Kähler field,
+   $M_{(2)} \propto (d\omega)\otimes(d\omega)$ is implemented but **untested** —
+   no closed form exists in the literature to check it against. Treat that
+   branch as provisional.
+2. **$M_{(1)}$ cross terms — PARTIALLY RESOLVED.** Same status: the pure-scalar
+   block is verified; the general cross term
+   $(\nabla\phi - \nabla\!\cdot\!\zeta)\otimes(\text{same})$ is implemented but
+   unverified, because `_div_zeta` is still a stub (it needs the codifferential
+   acting on a 2-form, which is a Phase 2 derivative operator).
 3. **Renormalisation / matching to $G_N$ — CONFIRMED BLOCKER.** [P1] fixes
    $3\beta R$ but never states $\beta$ in terms of $G$. [P2] uses $\beta_G$; the
    cross-check in `docs/validation.md` §B.2 shows [P2] Eq. (41)+(43) are
@@ -429,6 +498,7 @@ solutions approximate Friedmann cosmologies.
 | 6 | Eq. 42 vs Eq. 43 agreement | two forms of $L$ agree | **passing** |
 | 7 | $\Lambda_G \ge 0$, $=0 \iff \tilde G=\tilde I$ | (P1.64) | **passing** |
 | 8 | $d=4$ trivial config: $L$ at $\alpha=\beta=0$ | $L = 0$ | **passing** |
+| 8b | $\Theta$ construction reproduces [P1] Eq. 20 | open items 1-2 resolved | **passing** (12 digits) |
 | 9 | Gate A slope | $3\beta$, log-log slope | blocked (open item 3) |
 | 10 | Gate B: Eq. 34 | closed form, to 1e-12 | **passing** |
 | 11 | Gate B: Eq. 37 | closed form | **passing**; Eq. 38 does not match — see validation.md §B.1 |

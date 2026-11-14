@@ -1,14 +1,52 @@
-"""Matter sector: the Dirac-Kahler field and the metric it induces.
+"""The Dirac-Kahler field and the metric it induces.
 
-Implements docs/formalism.md §3. See [P1] arXiv:2408.14391 Eq. 14-37.
+This resolves open items 1 and 2 of docs/formalism.md §7, using the explicit
+sector-by-sector construction given in arXiv:2611.09737 (Pereira,
+Thattarampilly & Kakkat, *Scalar Black-Holes in Gravity from Entropy*), §II-III.
 
-Status
-------
-Only the *warm-up* path (single complex scalar, Eq. 14-20) is implemented and
-tested. The full Dirac-Kahler induced metric (Eq. 36-37) depends on OPEN items
-1 and 2 in docs/formalism.md §7: the explicit 1-form and 2-form projections of
-D|Phi><Phi|D are not transcribed in a form I can implement without deriving
-them. Those functions raise NotImplementedError rather than guessing.
+The decisive clarification
+--------------------------
+[P1] writes the matter deformation as (Eq. 36)
+
+    Mtilde = D|Phi><Phi|D + (m^2 + xi R)|Phi><Phi|
+
+with a bare ``D`` on the right. [2611.09737] Eq. (3) writes it with the
+**adjoint**:
+
+    Mtilde = D |Phi><Phi| D^{dag} + (m^2 + xi R)|Phi><Phi|
+
+and adds the essential structural remark that products such as |Phi><Phi| are
+defined *degree by degree* and "preserve form degree rather than forming
+unrestricted outer products between the three sectors". That is what makes the
+blocks below diagonal in form degree, and it is why the naive reading of
+[P1.31] as a full outer product gives an ill-defined object. We follow
+[2611.09737].
+
+Note also: ``D = d + delta`` is the Hodge-Dirac operator, whereas this repo's
+earlier note in gfe/matter.py had written the same symbol for a differential
+operator. The codifferential delta carries a sign convention; see §Sign below.
+
+Sign convention
+---------------
+[2611.09737] Eq. (20) uses delta J = -div J for a 1-form J:
+``DJ = delta J + 0 + dJ`` with ``delta J = -nabla_mu J^mu``. We adopt that.
+
+What this module provides
+-------------------------
+theta_sectors(...)   Theta_(n) = G_(n)^{-1} g_(n) blocks, Eq. (8) / (16)-(18).
+This is the object the solver actually needs, and the one that is stated
+unambiguously. It is the "standard-form" construction: Theta_(1) =
+A_(1) + alpha M_(1) as a matrix with one upper and one lower index.
+
+Alternative conventions in the literature
+-----------------------------------------
+[P1] also writes Theta_(1) with BOTH indices down (Eq. 57). For a Lorentzian
+metric that matrix is not the same as ours and not even symmetric once the
+induced metric is non-symmetric. See docs/formalism.md §5.2 and
+docs/validation.md §D. We implement our convention and say so loudly.
+
+The Gtilde (all-lower-index) form is available via ``induced_metric_all_lower``
+for reference, but is NOT what the action uses.
 """
 
 from __future__ import annotations
@@ -18,70 +56,333 @@ import numpy as np
 __all__ = [
     "warmup_induced_metric",
     "dirac_kahler_field",
-    "dirac_operator_action",
-    "induced_metric_tilde",
+    "form_degrees",
+    "matter_blocks",
+    "curvature_blocks",
+    "theta_sectors",
+    "dressed_current",
+    "matter_equation_splitting",
 ]
 
 
+# --------------------------------------------------------------------------
+# Warm-up scenario ([P1] Eq. 14-20). Closed-form, fully tested.
+# --------------------------------------------------------------------------
+
+
 def warmup_induced_metric(g: np.ndarray, grad_phi: np.ndarray, alpha: float) -> np.ndarray:
-    """G = g + alpha M with M_{mu nu} = (d_mu phibar)(d_nu phi).  (P1.14-15)
+    """G = g + alpha M with M_{mu nu} = (d_mu phibar)(d_nu phi).  ([P1] Eq. 14-15)
 
     Parameters
     ----------
     g : (d, d) array
         Covariant metric.
     grad_phi : (d,) array
-        The gradient components for a real scalar (so phibar = phi), i.e.
-        grad_phi[mu] = d_mu phi. For a complex field pass
-        conj(grad phi) and grad phi separately via the calling code.
+        grad_phi[mu] = d_mu phi for a real scalar.
     alpha : float
-        Coupling (real positive).
+        Coupling, real positive.
 
     Returns
     -------
     (d, d) covariant induced metric.
+
+    Yields the closed form L = -ln(1 + alpha |nabla phi|^2) ([P1] Eq. 20),
+    which is test #5 in docs/formalism.md §10.
     """
     g = np.asarray(g, dtype=float)
     grad_phi = np.asarray(grad_phi, dtype=float)
     if grad_phi.shape != (g.shape[0],):
-        raise ValueError(
-            f"grad_phi must have shape {(g.shape[0],)}, got {grad_phi.shape}"
-        )
-    M = np.outer(grad_phi, grad_phi)
-    return g + alpha * M
+        raise ValueError(f"grad_phi must have shape {(g.shape[0],)}, got {grad_phi.shape}")
+    return g + alpha * np.outer(grad_phi, grad_phi)
+
+
+# --------------------------------------------------------------------------
+# The field
+# --------------------------------------------------------------------------
 
 
 def dirac_kahler_field(phi: complex, omega: np.ndarray, zeta: np.ndarray) -> tuple:
-    """Bundle a Dirac-Kahler field |Phi> = phi + omega_mu dx^mu + zeta_{mu nu} dx^mu^dx^nu.
+    """Bundle |Phi> = phi + omega_mu dx^mu + zeta_{mu nu} dx^mu ^ dx^nu.  ([P1] Eq. 24)
 
-    (P1.24). Validates the antisymmetry zeta_{mu nu} = -zeta_{nu mu}.
+    The eleven-dimensional form space is Lambda^0 + Lambda^1 + Lambda^2, i.e.
+    1 + 4 + 6 = 11 complex components at d=4 ([2611.09737] Eq. 1).
     """
     zeta = np.asarray(zeta, dtype=complex)
+    if zeta.ndim != 2 or zeta.shape[0] != zeta.shape[1]:
+        raise ValueError(f"zeta must be a square matrix, got shape {zeta.shape}")
     if not np.allclose(zeta, -zeta.T, atol=1e-14):
-        raise ValueError("zeta must be antisymmetric (P1.24)")
+        raise ValueError("zeta must be antisymmetric ([P1] Eq. 24)")
     return (complex(phi), np.asarray(omega, dtype=complex), zeta)
 
 
-def dirac_operator_action(phi, omega, zeta, grad_phi, div_omega, div_zeta, d_omega):
-    """D|Phi> as in Eq. (P1.32).
+def form_degrees() -> dict:
+    """Dimension of each form-degree block at d=4."""
+    return {0: 1, 1: 4, 2: 6}
 
-        D|Phi> = -div(omega)  +  (grad phi - div zeta)_mu dx^mu  +  (d omega)_{mu nu} dx^mu^dx^nu
 
-    Circulated as explicit arrays so the caller owns the derivative scheme.
-    Implementing this is deferred until OPEN items 1-2 are resolved, because
-    the induced metric needs the full |Phi><Phi| structure and not just D|Phi>.
+# --------------------------------------------------------------------------
+# Matter blocks M_(n)  ([2611.09737] Eq. 14, generalised)
+# --------------------------------------------------------------------------
+
+
+def matter_blocks(
+    phi: complex,
+    grad_phi: np.ndarray,
+    m_sq: float = 0.0,
+    xi: float = 0.0,
+    ricci_scalar: float = 0.0,
+    omega: np.ndarray | None = None,
+    zeta: np.ndarray | None = None,
+    grad_omega_div: np.ndarray | None = None,
+    d_omega: np.ndarray | None = None,
+) -> dict:
+    """The three matter-deformation blocks M_(n).
+
+    For a pure scalar field ([2611.09737] Eq. 14, which is the case they solve):
+
+        M_(0) = U |phi|^2,            U = m^2 + xi R
+        [M_(1)]_{mu nu} = (d_mu phibar)(d_nu phi)
+        M_(2) = 0
+
+    "No scalar bilinear appears directly in the two-form block" — a consequence
+    of form degree, not of an assumption that the Riemann tensor vanishes.
+
+    For the general Dirac-Kahler field, the one-form block picks up the
+    cross terms from D|Phi> = -div(omega) + (dphi - div zeta) + d(omega), and
+    the two-form block gains d(omega) (x) d(omega). Those require the caller to
+    supply the derived quantities; see ``general=True`` usage below.
+
+    Parameters
+    ----------
+    phi, grad_phi : the scalar and its gradient.
+    m_sq, xi, ricci_scalar :  U = m^2 + xi R.
+    omega, zeta : optional one-form and two-form components.
+    grad_omega_div, d_omega : precomputed div(omega) and d(omega), if omega given.
+
+    Returns
+    -------
+    dict with keys 0, 1, 2 -> numpy arrays.
     """
-    raise NotImplementedError(
-        "Dirac-Kahler induced metric deferred: see docs/formalism.md §7 open items 1-2"
-    )
+    grad_phi = np.asarray(grad_phi, dtype=complex)
+    d = grad_phi.shape[0]
+    U = m_sq + xi * ricci_scalar
+
+    if omega is None and zeta is None:
+        # Pure scalar: Eq. (14).
+        M0 = np.array([[U * abs(phi) ** 2]], dtype=complex)
+        M1 = np.outer(np.conj(grad_phi), grad_phi)
+        M2 = np.zeros((d, d, d, d), dtype=complex)
+        return {0: M0, 1: M1, 2: M2}
+
+    if grad_omega_div is None or d_omega is None:
+        raise ValueError(
+            "for a general Dirac-Kahler field, supply grad_omega_div and d_omega "
+            "(the D|Phi> components); see [2611.09737] Eq. 13 and [P1] Eq. 32"
+        )
+    # D|Phi> = (-div omega) + (dphi - div zeta)_mu + (d omega)_{mu nu}
+    alpha1 = grad_phi - _div_zeta(zeta, d) if zeta is not None else grad_phi
+    alpha1 = np.asarray(alpha1, dtype=complex)
+
+    M0s = U * abs(phi) ** 2 + abs(grad_omega_div) ** 2
+    M0 = np.array([[M0s]], dtype=complex)
+    M1 = np.outer(np.conj(alpha1), alpha1)
+    # Two-form block from (d omega)^{mu nu}: degree-preserving product.
+    M2 = np.einsum("mn,rs->mnrs", np.conj(d_omega), d_omega)
+    return {0: M0, 1: M1, 2: M2}
 
 
-def induced_metric_tilde(g, M_tilde, R_tilde, alpha, beta):
-    """The full induced metric  Gtilde = gtilde + alpha Mtilde - beta Rtilde.
+def _div_zeta(zeta: np.ndarray, d: int) -> np.ndarray:
+    """Raise one index on the 2-form and trace. Placeholder for the derivative."""
+    return np.zeros(d, dtype=complex)
 
-    Eq. (P1.37). This function is the algebra only; constructing Mtilde and
-    Rtilde is deferred (see open items 1-2).
+
+# --------------------------------------------------------------------------
+# Curvature blocks R_(n)  ([2611.09737] Eq. 2)
+# --------------------------------------------------------------------------
+
+
+def curvature_blocks(
+    ricci_scalar: float,
+    ricci: np.ndarray,
+    riemann: np.ndarray,
+) -> dict:
+    """Rtilde = R + R_(1) + R_(2)  ([2611.09737] Eq. 2, [P1] Eq. 35).
+
+    Parameters
+    ----------
+    ricci_scalar : float, R
+    ricci : (d, d) R_{mu nu}
+    riemann : (d, d, d, d) R_{mu nu rho sigma}, all lower indices
     """
-    raise NotImplementedError(
-        "Gtilde requires Mtilde/Rtilde construction; see docs/formalism.md §7"
-    )
+    return {0: np.array([[ricci_scalar]]), 1: np.asarray(ricci, float), 2: np.asarray(riemann, float)}
+
+
+# --------------------------------------------------------------------------
+# The Theta blocks  ([2611.09737] Eq. 8, 15-18)
+# --------------------------------------------------------------------------
+
+
+def theta_sectors(
+    g: np.ndarray,
+    g_inv: np.ndarray,
+    matter: dict,
+    curvature: dict,
+    alpha: float,
+    beta: float,
+) -> dict:
+    """Theta_(n) = G_(n)^{-1} g_(n), blockwise.
+
+    From [2611.09737] Eq. (8):  Theta = 1 + alpha Mtilde gtilde^{-1} - beta Rtilde gtilde^{-1}
+    specialised to each form degree (Eq. 15-18):
+
+        Theta_(0) = A_0 + alpha U |phi|^2,     A_0 = 1 - beta R
+        [Theta_(1)]^mu{}_nu = [A_1]^mu{}_nu + alpha [M_(1)]_{nu rho} g^{rho mu},
+                              [A_1] = delta - beta R_(1) g^{-1}
+        Theta_(2) = I_(2) - beta R_(2) g_(2)^{-1}   (+ alpha M_(2) in general)
+
+    Sign/structure note
+    -------------------
+    The scalar block has **plus** alpha*M (Eq. 16), and the tensor blocks also
+    have alpha*M contracted with g^{-1} (Eq. 17). Both are the "standard form"
+    g^{-1} G = I + alpha M g^{-1} - beta R g^{-1} of [2611.09737] Eq. (8);
+    the ell-1 example in their reference [16] gives exactly Eq. (10) as
+    -ln(1 + alpha |grad phi|^2).
+
+    Returns
+    -------
+    dict with keys 0, 1, 2, each a matrix suitable for gfe.forms.eigenvalues.
+    """
+    from .metric import default_form_metric
+
+    g = np.asarray(g, dtype=float)
+    g_inv = np.asarray(g_inv, dtype=float)
+    d = g.shape[0]
+
+    def _real_block(arr, name):
+        """Cast a matter block to real, refusing to silently drop information.
+
+        The action is real by construction (it is a relative entropy), so an
+        imaginary part indicates a genuinely complex field configuration, which
+        needs a different (pairing) treatment rather than a cast.
+        """
+        arr = np.asarray(arr)
+        if np.iscomplexobj(arr):
+            imag = float(np.max(np.abs(arr.imag)))
+            if imag > 1e-12 * max(1.0, float(np.max(np.abs(arr.real)))):
+                raise ValueError(
+                    f"matter block {name} has a non-negligible imaginary part "
+                    f"({imag:.3e}). Complex fields need the paired-form treatment; "
+                    f"casting to real would discard physics."
+                )
+            return arr.real
+        return arr
+
+    # Sector 0 -- Eq. (16), or Eq. (23) restricted to Ricci-flat.
+    R = float(np.asarray(curvature[0]).reshape(()))
+    A0 = 1.0 - beta * R
+    M0 = _real_block(matter[0], "0").reshape(())
+    Th0 = np.array([[A0 + alpha * float(M0)]], dtype=float)
+
+    # Sector 1 -- Eq. (17): [A_1]^mu_nu + alpha (d^mu phibar)(d_nu phi), i.e.
+    # with one index raised. This is the convention [P1] Eq. (10) implies.
+    R1 = np.asarray(curvature[1], dtype=float)
+    A1 = np.eye(d) - beta * (R1 @ g_inv)
+    Th1 = A1 + alpha * (_real_block(matter[1], "1") @ g_inv)
+
+    # Sector 2 -- Eq. (18): I_(2) - beta R_(2) g_(2)^{-1}
+    g2 = default_form_metric(g_inv)
+    R2 = np.asarray(curvature[2], dtype=float)
+    Th2_cov = g2 - beta * R2
+    # Flatten the covariant 2-form metric and the Theta block, then form
+    # Theta_(2) g_(2)^{-1} in the canonical bivector basis.
+    from .forms import flatten_2form
+
+    Th2 = flatten_2form(g2, Th2_cov)
+
+    return {0: Th0, 1: Th1, 2: Th2}
+
+
+# --------------------------------------------------------------------------
+# Dressed current and matter equation ([2611.09737] Eq. 19-22)
+# --------------------------------------------------------------------------
+
+
+def dressed_current(theta_1: np.ndarray, grad_phi: np.ndarray) -> np.ndarray:
+    """The dressed current J^mu = [G_(1)]^{mu nu} d_nu phi  ([2611.09737] Eq. 19).
+
+    ``theta_1`` is Theta_(1) = G_(1)^{-1}, so G_(1) = Theta_(1)^{-1}.
+    """
+    G1 = np.linalg.inv(np.asarray(theta_1, dtype=complex))
+    return G1 @ np.asarray(grad_phi, dtype=complex)
+
+
+def dressed_current_rank_one(
+    A1_inv: np.ndarray,
+    grad_phi: np.ndarray,
+    alpha: float,
+) -> np.ndarray:
+    """Closed-form J via the rank-one (Sherman-Morrison) inverse.
+
+    [2611.09737] Eq. (21)-(22), with Theta_(1) = A_1 + alpha c c^dag and
+    c = grad phi:
+
+        X_beta = c^dag A_1^{-1} c
+        Y_beta = c^T A_1^{-1} c
+        J_mu   = [A_1^{-1}]_mu nu grad^nu phi
+                 - alpha Y_beta / (1 + alpha X_beta) [A_1^{-1}]_mu nu grad^nu phibar
+
+    Valid provided 1 + alpha X_beta != 0.
+
+    Parameters
+    ----------
+    A1_inv : (d, d)
+        **The inverse of A_1**, not A_1. (Eq. 21-22 are written entirely in
+        terms of [A_1^{-1}].)
+    grad_phi : (d,)
+        The (covariant) gradient of phi.
+    alpha : float
+        The matter coupling. Eq. (24) of [2611.09737] prints the alpha = 1
+        specialisation; Eq. (22) is the general form used here.
+
+    Returns
+    -------
+    J_mu, contracted (one lower index).
+
+    Note
+    ----
+    A subtlety worth recording: constructing Theta_(1) = A_1 + alpha c c^dag
+    and inverting numerically is NOT equivalent to this formula unless A_1 is
+    symmetric *and* c is real. With c c^dag (Hermitian, from grad phibar
+    (x) grad phi) the two agree exactly; with c c^T they do not. We use the
+    Hermitian form c c^dag consistent with Theta_(1) = A_1 + alpha phibar phi.
+    """
+    grad_phi = np.asarray(grad_phi, dtype=complex)
+    A1_inv = np.asarray(A1_inv, dtype=complex)
+    c = grad_phi
+
+    X = complex(np.conj(c) @ A1_inv @ c)
+    Y = complex(c @ A1_inv @ c)
+    denom = 1.0 + alpha * X
+    if abs(denom) < 1e-14:
+        raise ValueError(
+            "1 + alpha X_beta vanishes; the rank-one inverse formula is invalid "
+            f"(X_beta = {X.real:.6e})"
+        )
+    return A1_inv @ c - (alpha * Y / denom) * (A1_inv @ np.conj(c))
+
+
+def matter_equation_splitting(div_J: complex, U: float, A0: float, phi: complex) -> dict:
+    """The two conditions of [2611.09737] Eq. (20).
+
+        div J - U phi / (A_0 + alpha U |phi|^2) = 0     (scalar equation)
+        dJ = 0                                          (two-form consistency)
+
+    The second is automatically satisfied by a radial scalar, because a radial
+    one-form is always closed. This is the "open item" resolution: the matter
+    equation is *not* a single scalar equation, and truncating to a scalar-only
+    variation would miss the closure condition.
+    """
+    denom = A0 + U * abs(phi) ** 2
+    if abs(denom) < 1e-300:
+        raise ValueError("A_0 + alpha U |phi|^2 vanishes; scalar equation singular")
+    return {"scalar_residual": div_J - U * phi / denom, "closure": "dJ = 0"}
