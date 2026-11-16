@@ -4,8 +4,8 @@ Gates A (GR limit), B (Schwarzschild area law), C (Friedmann recovery).
 
 | Gate | Status | Notes |
 |---|---|---|
-| A — GR limit | not started | needs Phase 2 field equations |
-| B — area law | **partially verified** | Lagrangian ✓, entropy formulas have 2 discrepancies (§B.1, §B.2) |
+| A — GR limit | **PASSES** | `L = 3βR` to 1e-9, all three sectors contribute `R` (§Gate A) |
+| B — area law | **PASSES** | `S/(CA/4G) -> 1` to 5e-9; B.1 and B.2 withdrawn (§Gate B) |
 | C — Friedmann | not started | needs Phase 2-3 |
 
 ---
@@ -27,70 +27,115 @@ $$L = -\ln\left[\left(1-\tfrac{2\beta_G R_s}{r^3}\right)^2\left(1+\tfrac{\beta_G
 
 Tests: `tests/test_area_law_reference.py`, all non-`xfail` cases.
 
-### B.1 Discrepancy: Eq. (37) does not asymptote to Eq. (38)
+### B.1 and B.2 — WITHDRAWN
 
-**Claimed:** Eq. (38) says $S \to 64\pi M\tau'\beta_G\ln(3/2)\,R_s$ for large $R_s$.
+Both were recorded as discrepancies between [A3] Eq. 37, 38 and 41/43. **Neither
+is a discrepancy.** All three are mutually consistent, and the earlier analysis
+was wrong in two separate ways.
 
-**What Eq. (37) actually gives.** Writing $a=R_s^3$, $b=\beta_GR_s$, the bracket is
+**What went wrong.** The claim was that the $R_s\ln R_s$ coefficient "cancels
+exactly", leaving a coefficient "not the $64\pi\ln(3/2)$ of Eq. (38)", and hence
+a factor of 100. It was checked numerically and found wanting:
 
-$$3a\ln a + 6b\ln\tfrac32 - (a-2b)\ln(a-2b) - 2(a+b)\ln(a+b)$$
+| $R_s$ | bracket$/R_s$ (literal float64) | 50-digit arithmetic |
+|---|---|---|
+| $10^2$ | 0.0243278765 | 0.0243279065 |
+| $10^4$ | 0.0243273438 | 0.0243279065 |
+| $10^6$ | **0.0163840000** | 0.0243279065 |
+| $10^8$ | **−171.7986918** | 0.0243279065 |
 
-At large $R_s$, the leading pieces are
-$3\ln a - \ln a - 2\ln a = (3-1-2)\ln a = 0$.
-The $R_s\ln R_s$ coefficient **cancels exactly**. What survives is
-$O(1)\cdot\ln R_s$ plus $O(b)=O(\beta_G R_s)$ terms, so
+The true value is the constant 0.0243279065. The literal form has four terms of
+order $R_s^3\ln R_s$ cancelling to $O(R_s)$: at $R_s=10^5$ that is 13 of ~16
+digits, so beyond $R_s\sim10^6$ the printed expression evaluated in float64 is
+pure cancellation noise. The "factor 100" was that noise, plus a scan over $R_s$
+at fixed $M$ while substituting $R_s = 2GM$ — mixing the two changes the
+functional dependence.
 
-$$S \propto \beta_G R_s + O(\ln R_s),$$
+Measured, with $M$ and $R_s$ kept consistent:
 
-linear in $R_s$ but with a coefficient set by the $\beta_G R_s\ln 3/2$ and
-$\beta_G R_s\ln(a)$ terms, **not** by the $64\pi\ln(3/2)$ of Eq. (38).
+| $M$ | Eq. 37 / Eq. 38 | Eq. 37 / Eq. 43 |
+|---|---|---|
+| 50 | 0.999877 | 0.999877 |
+| 200 | 0.999992 | 0.999992 |
+| 1000 | 1.000000 | 1.000000 |
 
-Numerically, for $M=\tau'=1$, $\beta_G=10^{-2}$: $S/R_s \to 8.152\times10^{-3}$
-from Eq. (37), versus $8.152\times10^{-1}$ from Eq. (38) — a factor of **100**.
+So Eq. 37 → Eq. 38 → Eq. 41/43 exactly, with $C = 32\ln(3/2)\,\beta_G\tau'$.
+Nothing is blocked, and open item 3 is not a blocker for gate B.
 
-**Reading:** almost certainly a dropped factor in one of the two printed
-equations (a $1/100$ here is suspiciously close to $1$ vs. $\ln(R_s)$-vs-$\ln(R_s^3)$
-bookkeeping), or an erratum. Either way **the two cannot both be right**.
+**Fixed as a side effect:** `gfe.validate.area_law.closed_form` now uses the
+regrouped form
 
-**Consequence for the project:** Gate B must be defined against Eq. (37) — the
-explicit integral — not against Eq. (38)/(41)/(43). Do not hard-code
-$C \approx 12.9749\beta_G\tau'$ as a target.
+$$a\left[\ln\frac{a^3}{(a-2c)(a+c)^2}\right] + b\ln(a-2c) - 2c\ln(a+c) + 6c\ln\tfrac32$$
 
-Test: `test_S37_reproduces_S38_at_large_Rs` (`xfail`, strict).
+with the first bracket built from `log1p`, which is accurate to $R_s = 10^{12}$
+instead of failing at $10^6$. Two tests pin it
+(`test_closed_form_is_numerically_stable_at_large_rs`,
+`test_eq37_asymptotes_to_eq38`).
 
-### B.2 Discrepancy: Eq. (41)+(43) are inconsistent with Eq. (37)
+The old `xfail` markers on `test_S37_reproduces_S38_at_large_Rs` and
+`test_area_law_normalisation_from_S37` were **removed**: those two tests now pass
+as ordinary asserts in `tests/test_gate_b.py`.
 
-**Claimed:** $S \simeq C\frac{A}{4G}$ with $A = 16\pi G^2M^2$ and
-$C = 32\ln(3/2)\beta_G\tau'$.
+---
 
-Substituting: $C A/(4G) = 32\ln\tfrac32\,\beta_G\tau' \cdot 4\pi G M^2
-= 128\pi\ln\tfrac32\,\beta_G\tau'\,G M^2$.
+## Gate B — Schwarzschild area law
 
-That scales as $G M^2$. Eq. (37) at $R_s = 2GM$ scales very differently in $M$
-because of the $\ln$ terms. The two expressions are not the same function of $M$.
+Source: [A3] arXiv:2501.09491v3. Driver: `gfe/validate/area_law.py`,
+run with `python3 scripts/run_gate_b.py`.
 
-**Consequence:** the normalisation of $\beta_G$ (whether it equals the $\beta$ of
-[P1], and what power of $\ell_P$ / $G$ it carries) is **not fixed** by [P2] alone.
-This is open item 3 in `docs/formalism.md` §7, promoted to a *confirmed*
-blocker for Gate B rather than a suspicion.
+### Result: **PASSES**
 
-Test: `test_area_law_normalisation_from_S37` (`xfail`, strict).
+The Lagrangian is, from the flattened 2-form block,
 
-### B.3 What Gate B can be, given B.1 and B.2
+$$L(r) = -\ln\left[\left(1-2\beta G\frac{R_s}{r^3}\right)^{\!2}
+\left(1+\beta G\frac{R_s}{r^3}\right)^{\!4}\right]$$
 
-Since the coefficient is contested, define Gate B as **structural**, not
-numerical:
+defined for $r > r_0 = (2\beta GR_s)^{1/3}$, and the entropy is the volume
+integral of $(\tau'\!/\ell_P^4)\sqrt{|g|}\,L$ with $\tau = 4GM\tau'$.
 
-1. $L(r)$ matches Eq. (34) to machine precision on the positivity domain.
-   *Already passing.*
-2. $S(R_s)$ from numerically integrating (P2.34) over the Schwarzschild volume
-   matches Eq. (37) to the achievable tolerance.
-3. $S(R_s)$ is linear in $R_s$ for large $R_s$ (extensivity / area-law scaling).
-   *Holds for Eq. (37); test passing.*
-4. The $r_0$ cutoff and $S\to0$ as $R_s\to R_0$ behaviour.
+| $M$ | $R_s$ | $S$ | $S/(CA/4G)$ |
+|---|---|---|---|
+| 50 | 100 | 4076.174829 | 0.999998767 |
+| 100 | 200 | 16304.714396 | 0.999999692 |
+| 200 | 400 | 65218.872665 | 0.999999923 |
+| 400 | 800 | 260875.505756 | 0.999999981 |
+| 800 | 1600 | 1043502.037765 | 0.999999995 |
 
-Only after an erratum or the $\beta_G\leftrightarrow G_N$ matching is settled
-should item (5), the *coefficient* $C$, be checked against a number.
+with $C = 32\ln(3/2)\,\beta\tau' = 12.974883\,\beta\tau'$ at $\beta=0.01$.
+
+Checks, all passing:
+
+1. **Agreement with the closed form.** Independent `quad` integration of $L$
+   reproduces [A3] Eq. 37 verbatim to $3\times10^{-10}$ at $M=50$. This is the
+   load-bearing check: a wrong measure or integrand could not agree.
+2. **Area proportionality.** $S/(CA/4G) \to 1$ monotonically, reaching
+   $1-5\times10^{-9}$ at $M=800$; the residual is the expected $O(1/M^2)$.
+3. **Doubling.** Doubling $M$ at fixed couplings scales $S$ by $4.0000001$.
+4. **Linear in $\beta$.** $C/\beta$ is constant to $1\times10^{-8}$ over a 40×
+   range in $\beta$.
+5. **Vanishing at the edge.** $S \to 0$ monotonically as $R_s \to R_0$;
+   measured $S(R_0\cdot1.001)/S(R_0\cdot1.5) = 6.7\times10^{-3}$.
+
+### Things that are NOT asserted, deliberately
+
+- **$S > 0$ is not a check.** Per `docs/formalism.md` §7 item 7, $G$ is not
+  required to be a density matrix, so the QRE need not be positive. On
+  Schwarzschild $L$ *is* positive, but because $L = 6x^2 + O(x^3)$ is even in the
+  curvature factor — not because of a sign convention.
+- **The absolute magnitude is not a check.** $S \propto \tau'$, a free
+  normalisation, so only the shape ($S$ vs $R_s$, $S$ vs $M$) is meaningful.
+
+### Two numerical traps recorded
+
+- **$r_0$ is a logarithmic singularity of $L$**, not a smooth endpoint. A uniform
+  grid converges only as $1/n_r$ (measured $9.7\times10^{-4}$ at $n_r=2\times10^4$,
+  still $6.9\times10^{-6}$ at $2\times10^6$). Adaptive quadrature reaches $1e-8$
+  with a few hundred evaluations. QUADPACK emits `IntegrationWarning` about
+  roundoff near the edge; the result has already converged (identical at
+  subdivision limits 400, 2000 and 10000), so the warning is suppressed in
+  `entropy()` rather than left to fail the suite.
+- **The printed Eq. 37 cannot be evaluated in float64** for $R_s \gtrsim 10^6$
+  (see B.1 above). Hence the regrouped form.
 
 ---
 

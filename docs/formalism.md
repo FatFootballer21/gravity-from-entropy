@@ -437,18 +437,23 @@ These are not resolved by [P1]-[P3]. Each will change the code.
 4. **$d=4$ factor-of-$2$ bookkeeping in $N_{(2)}$ — RESOLVED.**
    `tests/test_forms.py` verifies $N_{(n)} = I$ when $G_{(n)}=g_{(n)}$ and
    that $\mathrm{Tr}\,g_{(n)} = \binom{d}{n}$. The $n!$ factors behave as needed.
-5. **Time integration scale — RESOLVED (the premise was wrong).**
-   Earlier note: "[P2] Eq. 36 uses $\tau = \kappa^{-1}\tau'$ with
-   $\kappa^{-1} = 4GM$." **No such equation exists in the published [P2]
-   (arXiv:2602.13694v1).** It was read from an earlier draft and it conflated two
-   different $\kappa$s: the surface-gravity symbol $\kappa$ that appears in
-   black-hole thermodynamics, and the Einstein coupling $\kappa = \alpha/\beta$
-   of Eq. (66). They are unrelated.
+5. **Time integration scale — RESOLVED.**
+   $\tau = \kappa^{-1}\tau' = 4GM\,\tau'$ ([A3] arXiv:2501.09491v3, §"Quantum
+   Relative Entropy of the Schwarzschild Black Hole"). This is correct and it
+   **is** in the literature — an earlier note of mine wrongly recorded it as
+   nonexistent because I searched [P2] (2602.13694) instead of [A3]. [P2] uses
+   Lemaître time $\tau = r-t$ for its *dynamical* section and has no entropy
+   integral at all; the two are unrelated.
 
-   What [P2] actually uses is Lemaître/null time $\tau = r - t$ (§"dynamical
-   solution"), with `h'(t,r)` meaning $dh/d\tau$. There is **no** $4GM$ scale
-   factor to reproduce. Consequence for the code: no integration-time
-   rescaling is needed anywhere, and gate B must not introduce one.
+   Verified: the Schwarzschild surface gravity is
+   $\kappa_s = \tfrac12\partial_r f\big|_{r=R_s} = 1/(2R_s) = 1/(4GM)$, so
+   $\kappa_s^{-1} = 4GM$ exactly, in $G=c=1$. There is no factor to hunt for.
+
+   **Consequence for the code:** the time integral in $S$ carries this scale, so
+   $S \propto \tau'$ and $\tau'$ is a free normalisation. Gate B must therefore
+   test the *shape* ($S$ vs $R_s$, $S$ vs $M$), never the absolute magnitude,
+   since the latter is $\tau'$-dependent. `tau'` is exposed as a parameter with
+   default 1.
 
 6. **Which $\ell_P$ power in the measure — RESOLVED.**
    [P1] Eq. (44) writes $S = \ell_P^{-d}\int\sqrt{|g|}\,L\,d^dr$ and [P2]

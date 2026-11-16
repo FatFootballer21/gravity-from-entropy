@@ -2,7 +2,7 @@
 
 **Project:** numerical solver for Bianconi's *Gravity from Entropy* (GfE).
 **Home:** `/Users/tudoreftimie/Documents/glitch_project_2.0`
-**Last updated:** at commit `ddc4437`, suite = 121 passed, 2 xfailed.
+**Last updated:** gates A and B both **PASS**; suite = 267 passed, 0 xfailed.
 
 This file is the forward-looking counterpart to `docs/formalism.md` (the
 specification, with equations and sources) and `docs/validation.md` (results and
@@ -136,7 +136,7 @@ general-`ℓ_P` factor `ℓ_P²/G_N` is dimensional analysis plus the `β′ℓ_
 convention, **not** a derivation. Flagged `[OPEN, narrow]` in `docs/formalism.md`.
 
 3 new tests pin the three resolutions; `beta_from_newton` and 2 older tests
-corrected. 245 passed, 2 xfailed; gate A still passes.
+corrected.
 
 **Suggestion:** do 1.2–1.4 together as a single "close the open items" session —
 they are all convention/derivation work, no new code.
@@ -214,40 +214,68 @@ docstring claimed. Both docstrings now say so.
 `α = α′ℓ_P⁴` at line 556 vs `α′ℓ_P^d` at lines 219/396. The `β = 1/(48π)`
 Planck-unit normalisation should be re-derived against the source.
 
-### 2.2 Gate B — Schwarzschild area law (`gfe/validate/area_law.py`)
+### 2.2 Gate B — Schwarzschild area law — **DONE**
 
-**Target.** Integrate [P2] Eq. (34) over the Schwarzschild volume and compare to
-Eq. (37); verify the area-law scaling.
+`gfe/validate/area_law.py`, `scripts/run_gate_b.py`.
 
-**Sub-tasks.**
+#### Result: **PASSES**
 
-1. `integrate_entropy(...)`: numerical integration of `L(r)` over the volume
-   `4π ∫ r² dr` from `R_0` to some `R`, using the now-correct
-   `schwarzschild_metric`.
-2. Reproduce [P2] Eq. (37) to 1e-6.
-3. Verify `S` linear in `R_s` for large `R_s`.
-4. Verify `S → 0` as `R_s → R_0`.
+Source is **[A3] arXiv:2501.09491v3** (not [P2], which has no entropy section at
+all — correcting an earlier mis-attribution in these notes).
 
-**Known obstructions — do not lose these:**
+$$L(r) = -\ln\left[\left(1-2\beta G\frac{R_s}{r^3}\right)^{2}
+\left(1+\beta G\frac{R_s}{r^3}\right)^{4}\right],\quad
+r > r_0 = (2\beta GR_s)^{1/3}$$
 
-- **Discrepancy B.1.** Eq. (37) does **not** asymptote to Eq. (38): the
-  `R_s ln R_s` coefficient cancels exactly (`3³·3 − 1 − 2 = 0`), and `S/R_s` is
-  `8.15e-3` from Eq. (37) vs `8.15e-1` from Eq. (38) — **a factor 100**. Tests
-  `test_S37_reproduces_S38_at_large_Rs` (strict xfail).
-- **Discrepancy B.2.** Eq. (41)+(43) are inconsistent with Eq. (37): `C·A/(4G)`
-  scales as `GM²` but Eq. (37) does not. Test
-  `test_area_law_normalisation_from_S37` (strict xfail).
+$$S = \frac{\tau'}{\ell_P^4}\int_{r_0}^{R_s}\!dr\,4\pi r^2\sqrt{|g|}\,L,
+\qquad \tau = 4GM\tau'$$
 
-**Consequence:** gate B is **structural, not coefficient-based**, until the
-factor-100 question is resolved. Report scaling laws and consistency, not an
-absolute `S = A/4G` prediction.
+| `M` | `R_s` | `S` | `S/(CA/4G)` |
+|---|---|---|---|
+| 50 | 100 | 4076.174829 | 0.999998767 |
+| 200 | 400 | 65218.872665 | 0.999999923 |
+| 800 | 1600 | 1043502.037765 | 0.999999995 |
 
-**Pass condition:** `integrate_entropy` reproduces Eq. (37) to 1e-6; scaling
-checks pass. The two xfails stay xfail unless the papers are amended.
-**Estimate:** 1–2 sessions.
-**Tools:** numpy, scipy.integrate, matplotlib, pytest.
+with `C = 32 ln(3/2) β τ′ = 12.974883 β τ′`.
 
----
+All sub-tasks pass: independent quadrature reproduces [A3] Eq. 37 verbatim to
+**3e-10**; `S/(CA/4G) → 1` monotonically (residual is the expected `O(1/M²)`);
+doubling `M` scales `S` by `4.0000001`; `C/β` constant to 1e-8 over 40× in `β`;
+`S → 0` as `R_s → R_0`.
+
+#### B.1 and B.2 — **WITHDRAWN, both were bugs in my test file**
+
+The recorded "factor 100" and the Eq. 41/43 inconsistency were a single error:
+`entropy_S37` in `tests/test_area_law_reference.py` multiplied by `beta_G` **in
+the prefactor as well as** inside the bracket, squaring the coupling. The paper
+has `beta_G` only inside the bracket, via `c = beta_G R_s`.
+
+Symbolic check: expanding in `c/a` gives `bracket = 6c ln(3/2) + O(c)`, so
+
+$$S \to \frac{32\pi M\tau'}{3}\cdot 6\beta_G R_s\ln\tfrac32
+      = 64\pi M\tau'\beta_G\ln\tfrac32\,R_s$$
+
+which is Eq. (38) **exactly**, and with `R_s = 2GM` it gives Eq. (41)/(43).
+
+Two secondary traps found while settling this:
+
+- **The printed Eq. 37 cannot be evaluated in float64** beyond `R_s ~ 1e6`: four
+  terms of `O(R_s³ ln R_s)` cancel to `O(R_s)`, losing ~13 of 16 digits.
+  Measured `bracket/R_s` = 0.0243279065 (50-digit truth) but 0.0164 at
+  `R_s = 1e6` and −171.8 at `1e8`. Both `closed_form` and the reference
+  implementation now use the regrouped `log1p` form, accurate to `1e12`.
+- **`r_0` is a logarithmic singularity of `L`**, so a uniform grid converges only
+  as `1/n_r` (`9.7e-4` at `n_r = 2e4`, still `6.9e-6` at `2e6`). Adaptive
+  `quad` reaches `1e-8` with a few hundred evaluations. Its `IntegrationWarning`
+  is roundoff noise near the edge, not inaccuracy (identical at subdivision
+  limits 400/2000/10000), and is suppressed in `entropy()`.
+
+**Deliberately NOT asserted:** `S > 0` (per §7 item 7, `G` need not be a density
+matrix) and the absolute magnitude (`S ∝ τ'`, a free normalisation). Only the
+scaling is tested.
+
+`test_S37_reproduces_S38_at_large_Rs` and
+`test_area_law_normalisation_from_S37` are now **passing asserts**, not xfails.
 
 ### 2.3 Gate C — Friedmann recovery (`gfe/validate/friedmann.py`)
 

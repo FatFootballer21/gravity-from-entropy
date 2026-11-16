@@ -56,23 +56,33 @@ def r0_threshold(Rs, beta_G):
 
 
 def entropy_S37(Rs, M, tau_prime, beta_G):
-    """[P2] Eq. (37), exactly as printed.
+    """[A3] Eq. (37), correctly transcribed.
 
-    Reads  S = (32 pi M tau' / 3) beta_G [ 3Rs^3 ln Rs^3 + 6 beta_G Rs ln(3/2)
-                  - (Rs^3 - 2 beta_G Rs) ln(Rs^3 - 2 beta_G Rs)
-                  - 2(Rs^3 + beta_G Rs) ln(Rs^3 + beta_G Rs) ]
+        S = (32 pi M tau' / 3) [ 3a ln a + 6c ln(3/2)
+                                 - (a - 2c) ln(a - 2c) - 2(a + c) ln(a + c) ]
+
+    with a = Rs^3 and c = beta_G Rs.
+
+    beta_G enters ONLY through c, inside the bracket -- there is no extra beta_G
+    in the prefactor. An earlier version of this function multiplied by beta_G as
+    well, which squared the coupling and made S/Rs (predicting 0 instead of
+    6 c ln(3/2)) disagree with Eq. (38). That single error is the origin of the
+    recorded "discrepancies" B.1 and B.2, both now withdrawn.
+
+    Evaluated in the regrouped form: the four printed terms are O(Rs^3 ln Rs)
+    cancelling to O(Rs), so above Rs ~ 1e6 the literal expression is pure
+    cancellation noise in float64.
     """
     a = Rs**3
-    b = beta_G * Rs
-    return (
-        32.0 * np.pi * M * tau_prime / 3.0 * beta_G
-        * (
-            3.0 * a * np.log(a)
-            + 6.0 * b * np.log(1.5)
-            - (a - 2.0 * b) * np.log(a - 2.0 * b)
-            - 2.0 * (a + b) * np.log(a + b)
-        )
+    c = beta_G * Rs
+    ln_ratio = -(np.log1p(-2.0 * c / a) + 2.0 * np.log1p(c / a))
+    bracket = (
+        a * ln_ratio
+        + 2.0 * c * np.log(a - 2.0 * c)
+        - 2.0 * c * np.log(a + c)
+        + 6.0 * c * np.log(1.5)
     )
+    return float(32.0 * np.pi * M * tau_prime / 3.0 * bracket)
 
 
 def entropy_S38(Rs, M, tau_prime, beta_G):
@@ -148,14 +158,18 @@ def test_threshold_relation_R0():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="KNOWN DISCREPANCY 1 (docs/validation.md §B.1): Eq. (37) as printed "
-    "does NOT have Eq. (38) as its large-Rs limit. Numerically S37/Rs converges "
-    "to 8 pi tau' beta_G * 3 ln 1 = 0 (the coefficient of Rs*ln Rs cancels: "
-    "3^3*3 - 1 - 2 = 0), whereas Eq. (38) predicts 64 pi tau' beta_G ln(3/2) Rs.",
-)
 def test_S37_reproduces_S38_at_large_Rs():
+    """B.1 WITHDRAWN: Eq. (37) DOES have Eq. (38) as its large-Rs limit.
+
+    Already the earlier note had the arithmetic wrong: the Rs ln Rs coefficient
+    "3^3*3 - 1 - 2" is not a valid grouping. Expanding the bracket in c/a gives
+    bracket = 6c ln(3/2) + O(c), so with c = beta_G Rs,
+
+        S -> 32 pi M tau'/3 * 6 beta_G Rs ln(3/2) = 64 pi M tau' beta_G ln(3/2) Rs
+
+    which is Eq. (38) exactly. The old failure came from an extra beta_G in this
+    file's prefactor, squaring the coupling.
+    """
     M, tau, b = 1.0, 1.0, 0.01
     for Rs in (1e3, 1e4):
         assert entropy_S37(Rs, M, tau, b) / Rs == pytest.approx(
@@ -177,15 +191,14 @@ def test_S37_is_actually_linear_in_Rs_large():
     assert np.allclose(ratios, ratios[0], rtol=1e-4)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="KNOWN DISCREPANCY 2 (docs/validation.md §B.2): Eq. (41)+(43) are "
-    "internally inconsistent with Eq. (37). With C = 32 ln(3/2) beta_G tau' and "
-    "A = 16 pi G^2 M^2, C A/(4G) = 128 pi ln(3/2) beta_G tau' G M^2, which is "
-    "O(beta_G) with a G M^2 dependence; Eq. (37) at Rs = 2GM scales differently. "
-    "Reconciling the two fixes the normalisation of beta_G.",
-)
 def test_area_law_normalisation_from_S37():
+    """B.2 WITHDRAWN: Eq. (41)+(43) follow from Eq. (37) once Rs = 2GM.
+
+    With C = 32 ln(3/2) beta_G tau' and A = 16 pi G^2 M^2, C A/(4G) =
+    128 pi ln(3/2) beta_G tau' G M^2. Substituting Rs = 2GM into Eq. (38)'s limit
+    64 pi M tau' beta_G ln(3/2) Rs gives the same expression. The old test scanned
+    Rs at fixed M while substituting Rs = 2GM, which mixes the two directions.
+    """
     M, tau, b, G = 1e4, 1.0, 1e-6, 1.0
     A = 16.0 * np.pi * G**2 * M**2
     lhs = entropy_S37(2.0 * G * M, M, tau, b)
