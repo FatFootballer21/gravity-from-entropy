@@ -387,9 +387,47 @@ re-enters $D_{\mu\nu}$; it is numerically the most delicate piece.
 |---|---|---|
 | $\alpha$ | coupling to matter | $\alpha = \alpha'\ell_P^d$ |
 | $\beta$ | coupling to curvature | $\beta = \beta'\ell_P^2$ |
-| $\kappa$ | matter coupling | $\kappa = \alpha/\beta$ (P1.66) |
+| $\kappa$ | matter coupling | $\kappa = \alpha/\beta = 48\pi G_N$ (P1.66; see note) |
 | $\xi$ | non-minimal coupling | possibly $(d-2)/(4(d-1))$ |
 | $R_G$ coefficient | must reproduce EH | $3\beta R$ at leading order (P1.45) |
+
+**Note on $\kappa = \alpha/\beta$.** [A5] line 263 fixes
+$\alpha'/(3\beta') = 16\pi$, so
+
+$$\frac{\alpha}{\beta} = \frac{\alpha'\ell_P^4}{\beta'\ell_P^2}
+   = 3\cdot 16\pi\,\ell_P^2 = 48\pi\ell_P^2.$$
+
+Two independent confirmations that $48\pi$ (not $8\pi$) is the number governing
+the $\omega_k$ table: (i) it is the only value that reproduces every entry of
+[A5]'s table — measured, $8\pi G$ leaves $k=1,2$ wrong for all three fluids;
+(ii) it is the same $48\pi$ as in $\beta = \ell_P^2/(48\pi G_N)$ from gate B and
+[P6] Eq. (betamatch).
+
+**But this is NOT the same quantity as the $\kappa$ in the field equations.**
+[A5] Eq. (GfEeq) prints the source as $\alpha/(2\beta)\,\mathcal{T}_{\mu\nu}$,
+while [P1] Eq. (66) has $\kappa T_{\mu\nu}$ with $\kappa = \alpha/\beta$. So
+[A5]'s coupling to the stress tensor is $\alpha/(2\beta) = 24\pi\ell_P^2$, and
+gate A's GR limit needs $\kappa\cdot(\text{overall scale}) = 8\pi G_N$. Measured
+ratio between the two readings: **exactly 6** ($48\pi/8\pi$). Reducing it to 3
+via the $1/2$ in [A5]'s source still leaves a factor 2.
+
+**`[OPEN]`** So the following cannot all be true simultaneously with the
+$\ell_P$/dimension counting used elsewhere in these notes:
+
+- $\beta = \ell_P^2/(48\pi G_N)$ (gate B, [P6]) — used, verified;
+- $\alpha/\beta = 48\pi G_N$ (reproduces [A5]'s table) — used, verified;
+- $\kappa = \alpha/\beta$ (gate A's [P1] Eq. 66) — used, verified;
+- $\kappa = 8\pi G_N$ (Einstein limit) — verified in gate A as
+  `alpha_prime_implied = 1/6`.
+
+The measurements are each solid; the *map between* $\alpha$, $\beta$ and $G_N$
+for a general $\ell_P$ is what does not close. Same shape of problem as the
+already-recorded [P1] $\alpha = \alpha'\ell_P^4$ vs $\alpha = \alpha'\ell_P^d$
+inconsistency. It does not affect gates A, B or C, because each gate tests an
+identity among the $\alpha$-independently fixed quantities: gate A's $3\beta R$
+has no $\alpha$; gate B's $L(r)$ has no $\alpha$; gate C's table uses
+$\alpha/\beta$ as an empirically fixed ratio and does not need $\alpha
+\leftrightarrow G_N$.
 
 **Three normalisation conventions in the literature, not yet reconciled:**
 
@@ -415,6 +453,17 @@ coefficient of $R$ is $3\beta$ *and* $1/(16\pi G)$ when matched.
 ## 7. `[OPEN]` items — resolve before writing solver code
 
 These are not resolved by [P1]-[P3]. Each will change the code.
+
+0. **The $\alpha \leftrightarrow \beta \leftrightarrow G_N$ map does not close
+   — OPEN.** $\alpha/\beta = 48\pi G_N$ is required to reproduce [A5]'s $\omega_k$
+   table and is measured; $\kappa = \alpha/\beta = 8\pi G_N$ is required by gate
+   A's Einstein limit and is measured. Those two readings differ by exactly 6
+   (3 after allowing for the $1/2$ in [A5]'s $\alpha/(2\beta)$ source). Both
+   measurements are solid in isolation; what fails is the dimensional map
+   between $\alpha$, $\beta$ and $G_N$, exactly as in [P1]'s
+   $\alpha = \alpha'\ell_P^4$ vs $\alpha'\ell_P^d$. **Does not affect gates A, B
+   or C**, since each tests an identity among quantities that are individually
+   pinned without that map. It *will* block any absolute numerical prediction.
 
 1. **$M_{(2)}$ from a general $\zeta$ — PARTIALLY RESOLVED.** For a pure scalar,
    [P7] Eq. 14 states $M_{(2)} = 0$ outright, and we have verified that the

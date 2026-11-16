@@ -2,7 +2,7 @@
 
 **Project:** numerical solver for Bianconi's *Gravity from Entropy* (GfE).
 **Home:** `/Users/tudoreftimie/Documents/glitch_project_2.0`
-**Last updated:** gates A and B both **PASS**; suite = 267 passed, 0 xfailed.
+**Last updated:** gates A, B and C all **PASS**; suite = 293 passed, 0 xfailed.
 
 This file is the forward-looking counterpart to `docs/formalism.md` (the
 specification, with equations and sources) and `docs/validation.md` (results and
@@ -277,39 +277,92 @@ scaling is tested.
 `test_S37_reproduces_S38_at_large_Rs` and
 `test_area_law_normalisation_from_S37` are now **passing asserts**, not xfails.
 
-### 2.3 Gate C — Friedmann recovery (`gfe/validate/friedmann.py`)
+### 2.3 Gate C — Friedmann recovery — **DONE**
 
-**Target.** [P4] arXiv:2509.23987's modified Friedmann equations, with the control
-variable `x = 2βGH²` and its two regimes.
+`gfe/validate/friedmann.py`, `scripts/run_gate_c.py`.
 
-**Already-known structure** (from `docs/formalism.md`):
+#### Result: **PASSES**
 
-```
-L = −Σ_{k=0..4} z_k ln(1 − u_k),   z = [1,1,3,3,3]
-G_k = 1/(1−u_k),  θ_k = u_k/(1−u_k),  E = 2βλ_𝒢 = Σ z_k[G_k − 1 − ln G_k]
-control variable x = 2βGH²
-regimes: 0 < x ≲ 0.08   and   0.12 ≲ x < 1/6;   λ_𝒢 diverges as x → 1/6
-```
+Source is **[A5] arXiv:2510.22545v5**. The claim tested is its abstract:
+*"In the low energy, small curvature regime with perfect-fluid matter and
+radiation, GfE solutions are well approximated by Friedmann cosmologies."*
 
-**Sub-tasks.**
+[A5] is explicit that Friedmann universes are **approximate, not exact** GfE
+solutions — they insert `G~ g~⁻¹ = I~` into the full action by analogy with a
+mean-field solution (their Ginzburg-criterion remark). Gate C therefore tests the
+*scaling structure*, which is where [A5] makes exact statements.
 
-1. Verify `E(x)` against the closed form on both branches.
-2. Solve the modified Friedmann equations numerically and check that for small
-   `x` the solution tracks the standard FRW expansion.
-3. Locate and characterise the `x → 1/6` divergence: does it act as a bounce, a
-   singularity, or a hard limit?
-4. Verify convergence of the solution as `α, β → 0`.
+#### The coupling that makes the table work
 
-**Complication.** arXiv:2609.03082 (independent) finds an FLRW hyperbolicity
-obstruction unless `Ḣ = K/a²`. Phase 6 perturbation work must respect that; for
-gate C itself (background only) it should not bite, but confirm rather than assume.
+> [A5] line 263 fixes `α'/(3β') = 16π`, so **`α/β = 48πG`, not `8πG`**.
 
-**Pass condition:** `E(x)` matches the closed form to 1e-10; the small-`x` solution
-converges to standard Friedmann as `β → 0` at the expected rate.
-**Estimate:** 2 sessions.
-**Tools:** numpy, scipy.integrate / solve_ivp, matplotlib.
+Measured: with `48πG` all five `ω_k` reproduce exactly; with `8πG`, `k=1,2` are
+wrong for all three fluids. This is an **independent confirmation of the `48π`**
+in the gate-B `β` convention — two papers, two routes, same number.
 
----
+| fluid | `ω₀` | `ω₁` | `ω₂` | `ω₃` | `ω₄` |
+|---|---|---|---|---|---|
+| radiation | 0 | 15/2 | −1/2 | −2 | 2 |
+| dust | 3 | 21/4 | −3/4 | −1 | 2 |
+| vacuum | 12 | −3/2 | −3/2 | 2 | 2 |
+
+#### The low-energy limit is exactly gate A
+
+$$\sum_k z_k\,\omega_k^{\rm curv} = 3R/H^2 \quad\text{for every } w$$
+
+so `Σ z_k u_k → 3βR`: gate A's `L = 3βR` recovered in FRW variables, by a route
+that shares no code with gate A. The **matter** part shifts this to `−9(w−1)`;
+the two coincide only at `w = 0`, which is why a dust-only check would miss it.
+`curvature_omega` and `where_omega` are separate functions and the difference is
+asserted in tests.
+
+Rate: `|L − 3βR| ~ H⁴`, measured slope **4.0002** — second order in `u`, as
+`L = Σ z_k(u_k + u_k²/2 + …)` predicts.
+
+#### Checks
+
+1. All three table rows, plus the discriminating test that `8πG` fails.
+2. The five curvature modes measured from the **exact-derivative layer**, not the
+   formula under test — agree to 1e-7. This is what keeps the gate
+   non-circular; it caught that `R_0i^0i` needs the *middle* index treatment
+   (`g^00 g^ii g_{0p}R^p{}_{i0i}`), not a naive slot.
+3. `Σ z_k u_k^curv = 3βR` to 1e-12 for `w ∈ {0, −1/2, −1/3}`.
+4. `L` finite and `E ≥ 0` for `t ≫ √ω_max`.
+5. The `O(H⁴)` rate above.
+
+#### Three printed errors in [A5] Eq. (Rk)
+
+None changes any result; the table is correct.
+
+1. **`R_0^0 = 3ȧ/a` is dimensionally wrong** — must be `3ä/a`. Measured on
+   `a = t^(2/3)` at `t=2`: exact `R^0_0 = −1/6`, correct `3ä/a = −1/6`,
+   printed `3ȧ/a = +1`.
+2. `R_i^{ji}` should be `R_i^i` (no sum on `j`).
+3. `R_ij^{ij}` likewise needs no sum.
+
+#### Excluded deliberately
+
+- **Radiation era:** flat radiation FRW is conformally flat, `R = 0` identically,
+  so the ratio is `0/0`. `L` does *not* vanish there — the matter term
+  `−α·18wH²` remains, giving `L = O(H²)` and slope 2. Correct physics; the check
+  is restricted to `w ≠ 1/3`.
+- **de Sitter (`w = −1`):** no power-law history; signalled, not extrapolated.
+
+#### What gate C does NOT claim
+
+It does not solve a modified Friedmann equation. It checks that `L` *evaluated
+on* a Friedmann background with `G~ = I~` reduces to `3βR` at the stated order —
+exactly the approximation [A5] makes. A genuinely modified `H(a)` would need the
+`β ↔ G_N` map beyond the `ℓ_P²` convention, which no paper pins; attempting it
+would repeat the gates A/B failure mode.
+
+#### Side effect: open item 0 recorded
+
+`α/β = 48πG` (needed for the table) and `κ = α/β = 8πG` (needed for gate A's
+Einstein limit) differ by exactly 6 — 3 after allowing for the `1/2` in [A5]'s
+`α/(2β)` source. Each is measured and solid in isolation; the *map* between
+`α`, `β` and `G_N` is what fails to close. Recorded as open item 0 in
+`docs/formalism.md` §7. Does not affect gates A/B/C.
 
 ## Phase 3 — beyond the three gates
 

@@ -6,7 +6,7 @@ Gates A (GR limit), B (Schwarzschild area law), C (Friedmann recovery).
 |---|---|---|
 | A — GR limit | **PASSES** | `L = 3βR` to 1e-9, all three sectors contribute `R` (§Gate A) |
 | B — area law | **PASSES** | `S/(CA/4G) -> 1` to 5e-9; B.1 and B.2 withdrawn (§Gate B) |
-| C — Friedmann | not started | needs Phase 2-3 |
+| C — Friedmann | **PASSES** | `Σ z_k u_k → 3βR` exactly; [A5] table from `α/β = 48πG` (§Gate C) |
 
 ---
 
@@ -136,6 +136,128 @@ Checks, all passing:
   `entropy()` rather than left to fail the suite.
 - **The printed Eq. 37 cannot be evaluated in float64** for $R_s \gtrsim 10^6$
   (see B.1 above). Hence the regrouped form.
+
+---
+
+## Gate C — Friedmann recovery
+
+Source: **[A5] arXiv:2510.22545v5**. Driver: `gfe/validate/friedmann.py`, run
+with `python3 scripts/run_gate_c.py`.
+
+### Result: **PASSES**
+
+The claim under test is [A5]'s abstract: *"In the low energy, small curvature
+regime with perfect-fluid matter and radiation, GfE solutions are well
+approximated by Friedmann cosmologies."*
+
+[A5] is explicit that this is an **approximation, not an exact solution**: they
+insert the GR Friedmann universe with the G-field set to the identity,
+$\tilde G\tilde g^{-1} = \tilde I$, into the full GfE action, by analogy with
+inserting a mean-field solution to estimate fluctuations (their
+Ginzburg-criterion remark). So gate C tests the scaling *structure* of that
+substitution, which is where [A5] makes exact statements.
+
+#### The five modes
+
+For homogeneous, isotropic $\tilde G\tilde g^{-1} = \tilde I - \tilde U$ the
+flattened operator has five distinct eigenvalues with $z_k = 1,1,3,3,3$, and
+
+$$u_k = \beta R_k - \alpha M_k, \qquad \mathcal{L} = -\sum_k z_k\ln(1-u_k)$$
+
+[A5]'s Table gives $\omega_k$ in $u_k = \omega_k H^2$. **The load-bearing
+detail is the coupling.**
+
+> [A5] line 263 fixes $\alpha'/(3\beta') = 16\pi$, hence
+> $\alpha/\beta = 3\cdot 16\pi G = 48\pi G$, **not** $8\pi G$.
+
+With $48\pi G$ all five entries reproduce exactly; with $8\pi G$, $k=1$ and
+$k=2$ are wrong for every fluid. Measured:
+
+| fluid | $\omega_0$ | $\omega_1$ | $\omega_2$ | $\omega_3$ | $\omega_4$ | match |
+|---|---|---|---|---|---|---|
+| radiation | 0 | 15/2 | −1/2 | −2 | 2 | ✓ |
+| dust | 3 | 21/4 | −3/4 | −1 | 2 | ✓ |
+| vacuum | 12 | −3/2 | −3/2 | 2 | 2 | ✓ |
+
+This is an **independent confirmation of the $48\pi$** in the gate-B $\beta$
+convention. Two different papers, two different routes.
+
+Over general $w$: $\omega_0/\beta = 3(1-3w)$, $\omega_1/\beta = 3(7+9w)/4$,
+$\omega_2/\beta = 3(w-1)/4$, $\omega_3/\beta = -(1+3w)$, $\omega_4/\beta = 2$.
+
+#### The low-energy limit is exactly gate A
+
+The curvature-only part of the degeneracy-weighted sum is
+
+$$\sum_k z_k\,\omega_k^{\rm curv} = \frac{3R}{H^2}
+\quad\text{exactly, for every } w$$
+
+so $\sum_k z_k u_k \to 3\beta R$ — gate A's $L = 3\beta R$ recovered in FRW
+variables. A genuinely different route to the same coefficient.
+
+The **matter** part shifts this: $\sum_k z_k\omega_k^{\rm full} = -9(w-1)$, which
+differs from $3R/H^2$ by $-18w$, i.e. by the matter trace. The two coincide only
+at $w=0$, which is precisely why a check run only on dust would miss the
+distinction. Both functions exist separately (`curvature_omega`, `where_omega`)
+and the tests assert the difference.
+
+#### The rate
+
+$L = -\sum z_k\ln(1-u_k) = \sum z_k(u_k + u_k^2/2 + \dots)$, so away from the
+matter trace the correction is second order in $u$. Measured slope of
+$|L - 3\beta R|$ vs $H$ in the dust era: **4.0002**, i.e. $O(H^4)$.
+
+| $H$ | $L$ | $3\beta R$ | $\vert L-3\beta R\vert$ |
+|---|---|---|---|
+| 0.5 | 2.251665e-03 | 2.250000e-03 | 1.665e-06 |
+| 0.125 | 1.406315e-04 | 1.406250e-04 | 6.500e-09 |
+| 0.03125 | 8.789088e-06 | 8.789063e-06 | 2.539e-11 |
+
+#### Checks performed
+
+1. All three rows of [A5]'s Table, plus the discriminating test that $8\pi G$
+   fails.
+2. The five curvature modes measured from the **exact-derivative layer**, not
+   from the formula being tested, agree to 1e-7.
+3. $\sum_k z_k u_k^{\rm curv} = 3\beta R$ to 1e-12 for $w \in \{0, -1/2, -1/3\}$.
+4. $L$ finite and $E = \sum z_k[G_k - 1 - \ln G_k] \ge 0$ for
+   $t \gg \sqrt{\omega_{\max}}$, as [A5] requires.
+5. The $O(H^4)$ convergence rate above.
+
+### Three printed errors in [A5] Eq. (Rk)
+
+All verified numerically against exact derivatives; **none changes any result**,
+and the tabulated $\omega_k$ are correct.
+
+1. **$R_0^{\ 0} = 3\dot a/a$ is dimensionally wrong**; it must be $3\ddot a/a$.
+   Measured on $a = t^{2/3}$ at $t=2$: exact $R^0_{\ 0} = -1/6$,
+   correct $3\ddot a/a = -1/6$, printed $3\dot a/a = +1$. Not a matter of
+   convention — the printed form has the wrong dimension.
+2. $R_i^{\ ji}$ should be $R_i^{\ i}$ (no sum on $j$).
+3. $R_{ij}^{\ ij}$ likewise needs no sum; the text says so but the notation
+   suggests otherwise.
+
+### Excluded on purpose: radiation and de Sitter
+
+- **Radiation era.** Flat radiation FRW is conformally flat, $R = 0$
+  identically, so $\sum z_k u_k^{\rm curv} = 0$ too and the ratio is $0/0$. $L$
+  does *not* vanish there — what remains is the matter contribution
+  $-\alpha\cdot 18w H^2$, so $L = O(H^2)$. Comparing it to "$3\beta R = 0$"
+  measures the matter term and yields slope 2 instead of 4. That is correct
+  physics; the check is restricted to $w \ne 1/3$ rather than being a failure.
+- **de Sitter ($w=-1$).** No power-law expansion history exists; it is signalled
+  by `exponent is None` and not silently extrapolated.
+
+### What gate C does NOT claim
+
+Gate C does not solve the modified Friedmann equations. It checks that the
+GfE Lagrangian *evaluated on* a Friedmann background, with $\tilde G = \tilde I$,
+reduces to $3\beta R$ in the low-energy limit at the stated order. That is
+exactly the approximation [A5] makes, and it is what "GfE solutions are well
+approximated by Friedmann cosmologies" means at this order. A genuinely modified
+$H(a)$ would need the normalisation of $\beta$ beyond the $\ell_P^2$ convention,
+which no paper pins down — attempting it would repeat the failure mode of
+gates A and B.
 
 ---
 

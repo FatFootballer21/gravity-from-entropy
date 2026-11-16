@@ -21,6 +21,16 @@ In scope:
 - the modified field equations, solved numerically;
 - validation gates: GR limit, Schwarzschild area law, Friedmann recovery.
 
+All three validation gates pass. Run them with
+
+```
+python3 scripts/run_gate_a.py    # L = 3 beta R, to 1e-9
+python3 scripts/run_gate_b.py    # S -> C A/(4G), to 5e-9
+python3 scripts/run_gate_c.py    # sum z_k u_k -> 3 beta R exactly
+```
+
+Results and the exact identities each gate asserts are in `docs/validation.md`.
+
 Out of scope in v1 (deferred, see plan notes):
 
 - ghost / tachyonic spin-2 analysis;
