@@ -81,23 +81,37 @@ __all__ = [
 def beta_from_newton(G_N: float = 1.0, l_P: float = 1.0) -> float:
     """beta from matching the Einstein term to Newton's constant.
 
-    [P6] Eq. 83: G_eff = 1/(16 pi A) with A = 3 beta / l_P^4, hence
+    [P6] Eq. (Geff) writes the induced Newton constant as
 
-        G_eff = l_P^4 / (48 pi beta).
+        G_eff = m_pl^4 / (48 pi beta),
 
-    Setting G_eff = G_N ([P6] Eq. 85) gives
+    and Eq. (betamatch) then fixes, in Planck units (m_pl = 1, so G_N = 1),
 
-        beta = l_P^4 / (48 pi G_N) .
+        beta = 1 / (48 pi).
 
-    In Planck units (l_P = G_N = 1) this is beta = 1/(48 pi), which is the
-    statement of [P6] Eq. 86 — "beta = l_P^2/(48 pi)" is the same equation
-    written where l_P^2 = G_N = 1.
+    Dimensional analysis fixes the rest: L = 3 beta R with [R] = length^-2, and
+    L is a trace of logarithms hence dimensionless, so [beta] = length^2. Hence
 
-    This is the resolution of open item 3 in docs/formalism.md §7.
+        beta = l_P^2 / (48 pi G_N),
+
+    which reduces to 1/(48 pi) at l_P = G_N = 1. alpha, by contrast, carries
+    l_P^4, because it multiplies the dimension-length^-4 matter block M.
+
+    Correction of record
+    --------------------
+    This function previously returned l_P^4/(48 pi G_N) and its docstring
+    asserted that this was "the same equation" as [P6]'s l_P^2/(48 pi). It is
+    not: the two differ by l_P^2. [P1] line 396 writes beta = beta' l_P^2 and
+    [P2] (commented draft) gives beta ~ 1.219e-4 l_pl^2, both of which agree
+    with l_P^2. The l_P^4 belonged to alpha.
+
+    What the sources do NOT fix is the general-l_P form: [P6] states only the
+    Planck-unit value, so the l_P^2 G_N^-1 here is dimensional analysis plus the
+    beta' l_P^2 convention, not a derivation. Treat it as such.
     """
     if G_N <= 0 or l_P <= 0:
         raise ValueError("G_N and l_P must be positive")
-    return l_P**4 / (48.0 * np.pi * G_N)
+    return l_P**2 / (48.0 * np.pi * G_N)
 
 
 def alpha_from_newton(alpha_prime: float, l_P: float = 1.0, d: int = 4) -> float:

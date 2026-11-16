@@ -437,17 +437,72 @@ These are not resolved by [P1]-[P3]. Each will change the code.
 4. **$d=4$ factor-of-$2$ bookkeeping in $N_{(2)}$ — RESOLVED.**
    `tests/test_forms.py` verifies $N_{(n)} = I$ when $G_{(n)}=g_{(n)}$ and
    that $\mathrm{Tr}\,g_{(n)} = \binom{d}{n}$. The $n!$ factors behave as needed.
-5. **Time integration scale.** [P2] Eq. 36 uses $\tau = \kappa^{-1}\tau'$ with
-   $\kappa^{-1} = 4GM$. Must be reproduced to get gate B right.
-6. **Which $\ell_P$ power in the measure.** $1/\ell_P^d$ in Eq. 44 but [P2]
-   writes $1/\ell_P^4$; check whether the printed $G$ in $\ell_P=(\hbar G/c^3)^{1/2}$
-   is Newton's constant or a different symbol reused.
-7. **Sign of $L$ for Schwarzschild.** [P2] Eq. 34 gives
-   $L = -\ln[(1-2x)^2(1+x)^4]$ with $x>0$, which is **positive** (the product is
-   below 1), whereas [P2] Eq. 11 defines $L := -\mathrm{Tr}\ln\tilde G\tilde g^{-1}$
-   and the entropy is then written with an explicit leading minus. Confirm the
-   overall sign convention on $S$ before gate B: an overall sign does not affect
-   the area-law *scaling* but does affect $S > 0$.
+5. **Time integration scale — RESOLVED (the premise was wrong).**
+   Earlier note: "[P2] Eq. 36 uses $\tau = \kappa^{-1}\tau'$ with
+   $\kappa^{-1} = 4GM$." **No such equation exists in the published [P2]
+   (arXiv:2602.13694v1).** It was read from an earlier draft and it conflated two
+   different $\kappa$s: the surface-gravity symbol $\kappa$ that appears in
+   black-hole thermodynamics, and the Einstein coupling $\kappa = \alpha/\beta$
+   of Eq. (66). They are unrelated.
+
+   What [P2] actually uses is Lemaître/null time $\tau = r - t$ (§"dynamical
+   solution"), with `h'(t,r)` meaning $dh/d\tau$. There is **no** $4GM$ scale
+   factor to reproduce. Consequence for the code: no integration-time
+   rescaling is needed anywhere, and gate B must not introduce one.
+
+6. **Which $\ell_P$ power in the measure — RESOLVED.**
+   [P1] Eq. (44) writes $S = \ell_P^{-d}\int\sqrt{|g|}\,L\,d^dr$ and [P2]
+   Eq. (action) writes $\ell_{pl}^{-4}$ explicitly with
+   $\ell_{pl} = (\hbar G/c^3)^{1/2}$ — Newton's $G$, the usual Planck length.
+   So $\ell_P^{-d}$ is $\ell_P^{-4}$ at $d=4$. **No discrepancy.**
+
+   The real error was elsewhere: the note "the printed $G$ might be a different
+   symbol" led to $\beta = \ell_P^4/(48\pi G_N)$, which has the wrong mass
+   dimension. Dimensional analysis settles it —
+
+   | object | dimension | why |
+   |---|---|---|
+   | $L$ | 0 | a trace of logarithms |
+   | $\sqrt{|g|}\,d^4x$ | length$^4$ | so $S$ is dimensionless |
+   | $R$ | length$^{-2}$ | |
+   | $\beta$ | **length$^2$** | since $L = 3\beta R$ |
+   | $\alpha$ | length$^4$ | it multiplies $M$, of dimension length$^{-4}$ |
+
+   Hence $\beta = \beta'\ell_P^2$, matching [P1] line 396 and [P2]'s commented
+   draft value $\beta \approx 1.219\times10^{-4}\,\ell_{pl}^2$. In Planck
+   units $\beta = 1/(48\pi)$, which *is* [P6] Eq. (betamatch)
+   $\beta = m_{pl}^2/(48\pi)$, consistent with [P6] Eq. (Geff)
+   $G_{\rm eff} = m_{pl}^4/(48\pi\beta)$ at $m_{pl} = G_N = 1$.
+   `gfe.variations.beta_from_newton` now returns $\ell_P^2/(48\pi G_N)$;
+   it previously returned $\ell_P^4/(48\pi G_N)$ and described the two as
+   "the same equation", which they are not.
+
+   `[OPEN, narrow]` [P6] fixes only the Planck-unit value, so the general-$\ell_P$
+   factor $\ell_P^2G_N^{-1}$ is dimensional analysis plus the $\beta'\ell_P^2$
+   convention, **not** a derivation. No source states it.
+
+7. **Sign of $L$ — RESOLVED (there is no sign error).**
+   [P1] defines, in order,
+   $\mathcal{L} = \mathrm{Tr}g\ln g^{-1} + \mathrm{Tr}g\ln{\bf G}^{-1}$
+   (Eq. action), drops the zero first term, and states
+   $\mathcal{L} \equiv -\mathrm{Tr}_M\ln{\bf G}g^{-1} = -\sum\ln\lambda'$
+   (Eq. L2a). So the Lagrangian is
+   $L = -\mathrm{Tr}\ln(\tilde G\tilde g^{-1})$ with **no extra overall minus**,
+   and the action is $S = +\ell_P^{-4}\int\sqrt{|g|}L$ — the relative entropy,
+   used with a leading plus.
+
+   The sign of $L$ is therefore *not* fixed to be positive. To $O(\beta)$,
+   $L = 3\beta R$, so $L > 0 \iff R > 0$: on a background with $R < 0$ the
+   leading term is negative. That is not a defect, because the quantum relative
+   entropy is non-negative only for density matrices, and [P1] explicitly
+   disclaims that: [P1] line 173, "this is another difference with respect to
+   the strictly speaking density matrices that can be semi-definite positive" —
+   $\tilde G$ need only be *invertible*.
+
+   Consequence for gate B: $S > 0$ is **not** a consistency requirement, so it
+   must not be used as a validation check. What gate B tests is the *scaling*
+   $S \propto$ area. The $L = -\ln[(1-2x)^2(1+x)^4]$ expression in the earlier
+   note is not in the published [P2] and is dropped.
 
 ---
 

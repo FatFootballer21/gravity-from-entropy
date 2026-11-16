@@ -36,17 +36,30 @@ def test_beta_in_planck_units_is_one_over_48pi():
 
 
 def test_beta_from_newton_reproduces_effective_coupling():
-    """beta -> A -> G_eff must come back to G_N. Round trip."""
+    """beta -> A -> G_eff must come back to G_N. Round trip.
+
+    A = 3 beta / l_P^2, NOT / l_P^4: L = 3 beta R and R carries l_P^-2, while the
+    action's overall 1/l_P^4 multiplies the whole Lagrangian, not beta.
+    """
     for G_N, l_P in [(1.0, 1.0), (2.5, 0.3), (0.01, 4.0)]:
         beta = beta_from_newton(G_N, l_P)
-        A = 3.0 * beta / l_P**4
+        A = 3.0 * beta / l_P**2
         G_eff = 1.0 / (16.0 * np.pi * A)
         assert G_eff == pytest.approx(G_N, rel=1e-14)
 
 
-def test_beta_scales_as_fourth_power_of_planck_length():
-    """beta = l_P^4/(48 pi G_N): dimensionally length^2, as [P1] requires."""
-    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(16.0)
+def test_beta_scales_as_second_power_of_planck_length():
+    """beta = l_P^2/(48 pi G_N).
+
+    Pinned against the fourth power: l_P^4 belongs to alpha, and writing it here
+    (as an earlier version did) silently changed beta's mass dimension.
+    """
+    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(4.0)
+
+
+def test_alpha_scales_as_fourth_power_of_planck_length():
+    """The l_P^4 belongs to alpha, which multiplies a dimension-length^-4 block."""
+    assert alpha_from_newton(1.0, 2.0) / alpha_from_newton(1.0, 1.0) == pytest.approx(16.0)
 
 
 def test_beta_rejects_nonpositive_inputs():
@@ -486,3 +499,46 @@ def test_sector_two_second_derivative_is_not_trivially_zero():
 
     out = second_derivs_from_theta_jets(em, pt, theta)
     assert np.max(np.abs(out["term5"])) > 1e-3
+
+
+# --------------------------------------------------------------------------
+# Convention items 5-7 of docs/formalism.md §7
+# --------------------------------------------------------------------------
+
+
+def test_beta_is_dimensionally_length_squared():
+    """Open item 6: beta carries l_P^2, alpha carries l_P^4.
+
+    L = 3 beta R is dimensionless with [R] = length^-2, so [beta] = length^2.
+    The l_P^4 that once appeared in beta_from_newton belongs to alpha, which
+    multiplies a dimension-length^-4 matter block.
+    """
+    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(4.0)
+    assert alpha_from_newton(1.0, 2.0) / alpha_from_newton(1.0, 1.0) == pytest.approx(16.0)
+
+
+def test_beta_matches_p6_planck_unit_value():
+    """[P6] Eq. (betamatch): beta = m_pl^2/(48 pi), i.e. 1/(48 pi) at m_pl = 1."""
+    assert beta_from_newton(1.0, 1.0) == pytest.approx(1.0 / (48 * np.pi))
+
+
+def test_lagrangian_sign_follows_the_sign_of_r():
+    """Open item 7: L = -Tr ln(G g^-1) has no extra overall minus.
+
+    To O(beta), L = 3 beta R, so L is positive exactly when R is. Positivity is
+    not a requirement: [P1] does not constrain G to be a density matrix.
+    """
+    import numpy as np
+
+    from gfe.derivatives import frw_exact_powerlaw, ricci_scalar_exact
+    from gfe.validate.gr_limit import leading_order_lagrangian
+
+    sign_agree = 0
+    for n in (0.25, 2.0 / 3.0, 1.5):
+        em = frw_exact_powerlaw(1.0, n, 1.0)
+        pt = np.array([1.5, 0.2, -0.1, 0.4])
+        R = ricci_scalar_exact(em, pt)
+        L = leading_order_lagrangian(em, pt, beta=1e-6)
+        assert np.sign(L) == np.sign(R)
+        sign_agree += 1
+    assert sign_agree == 3

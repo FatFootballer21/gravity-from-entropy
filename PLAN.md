@@ -33,8 +33,12 @@ Implemented and tested:
 
 Resolved blockers (previously blocking everything):
 
-- **Open item 3 (β ↔ G_N) — RESOLVED.** `β = ℓ_P⁴/(48π G_N)`, i.e. `β = 1/(48π)`
-  in Planck units, from [P6] Eq. (83)–(86) cross-checked against [P8] Eq. 3.
+- **Open item 3 (β ↔ G_N) — RESOLVED, power corrected.** `β = ℓ_P²/(48π G_N)`,
+  i.e. `β = 1/(48π)` in Planck units, from [P6] Eq. (Geff)–(betamatch).
+  **The `ℓ_P⁴` recorded earlier was wrong** — `[β] = length²` because `L = 3βR` is
+  dimensionless; the `ℓ_P⁴` belongs to `α`. [P1] line 396 (`β = β′ℓ_P²`) and
+  [P2]'s draft value `≈1.219e-4 ℓ_pl²` both confirm `ℓ_P²`. `beta_from_newton`
+  and two tests that encoded the `ℓ_P⁴` were corrected.
   **Consequence:** `κ = 8πG_N` forces **`α′ = 1/6`**. No paper states this
   explicitly — it is an open question, see §"Open questions" below.
 - **Open items 1, 2, 4 (matter blocks, `_div_zeta`, `n!` factors) — RESOLVED.**
@@ -91,44 +95,48 @@ of transposing in `_jet_from_object_array`; holding `gF^{-1}` fixed in
 the antisymmetrisation in the jet flattening; inferring the spacetime dimension
 from `arr.ndim`; and lowering Θ₁'s index before differentiating it.
 
-### 1.2 Close open item 5 — the `τ = κ⁻¹τ′` integration scale
+### 1.2–1.4 Closed — open items 5, 6, 7 — **DONE**
 
-**Problem.** [P2] Eq. (36) uses `τ = κ⁻¹τ′` with `κ⁻¹ = 4GM`. Gate B's
-normalisation depends on it and it is not yet consistent with anything.
+All three were resolved from the source text of [P1] (2408.14391v7), [P2]
+(2602.13694v1) and [P6] (2607.18518v1), read from the LaTeX e-prints rather than
+from the earlier notes. **Two of the three premises were wrong.**
 
-**Pass condition:** a written derivation in `docs/formalism.md` showing where
-`4GM` comes from, plus one test asserting the dimensional consistency of the
-entropy density under the rescaling.
-**Estimate:** single session.
-**Tools:** read P2 around Eq. 36, sympy for dimensions.
+**Item 5 — the `τ = κ⁻¹τ′` scale does not exist.**
+No such equation is in the published [P2]. It was read from an earlier draft and
+conflated two unrelated `κ`s: the surface-gravity symbol `κ` of black-hole
+thermodynamics and the Einstein coupling `κ = α/β` of Eq. (66). [P2] actually
+uses Lemaître/null time `τ = r − t`, with `h′(t,r)` meaning `dh/dτ`. **No
+integration-time rescaling is needed anywhere**, and gate B must not add one.
 
----
+**Item 6 — no `ℓ_P`-power discrepancy in the measure; the error was in `β`.**
+[P1] Eq. (44) writes `ℓ_P^{-d}` and [P2] writes `ℓ_pl^{-4}` with
+`ℓ_pl = (ℏG/c³)^{1/2}` — Newton's `G`, and they agree at `d = 4`. The real fault
+was the `β = ℓ_P⁴/(48πG_N)` note, which has the wrong dimension. Table:
 
-### 1.3 Close open item 6 — which `ℓ_P` power in the measure
+| object | dimension | reason |
+|---|---|---|
+| `L` | 0 | trace of logarithms |
+| `√⎯g d⁴x` | length⁴ | makes `S` dimensionless |
+| `R` | length⁻² | |
+| **`β`** | **length²** | `L = 3βR` |
+| `α` | length⁴ | multiplies `M` (length⁻⁴) |
 
-**Problem.** `1/ℓ_P^d` in [P1] Eq. 44 vs `1/ℓ_P^4` in [P2]. Either is `1/ℓ_P^4`
-at `d = 4` (so possibly no discrepancy at all), but it must be checked whether
-the `G` in `ℓ_P = (ℏG/c³)^{1/2}` is Newton's constant or a reused symbol.
+**Item 7 — there is no sign error.**
+[P1] Eq. (action) → (L2a) gives `L = −Tr_M ln(G̃g̃⁻¹) = −Σ ln λ′` with **no extra
+overall minus**, and `S = +ℓ_P⁻⁴∫√⎯g L`. To `O(β)`, `L = 3βR`, so **`L > 0 ⟺
+R > 0`** — on an `R < 0` background the leading term is negative. That is not a
+defect: QRE is non-negative only for density matrices, and [P1] line 173
+explicitly disclaims that (`G̃` need only be invertible).
+**Consequence: `S > 0` is NOT a gate-B consistency check.** Gate B tests the area
+*scaling*. The `L = −ln[(1−2x)²(1+x)⁴]` expression in the old note is not in the
+published [P2] and is dropped.
 
-**Pass condition:** a stated convention in `docs/formalism.md` §6 plus a test
-pinning the measure factor.
-**Estimate:** part of a session.
-**Tools:** read, sympy.
+**Also recorded:** [P6] fixes only the Planck-unit value of `β`, so the
+general-`ℓ_P` factor `ℓ_P²/G_N` is dimensional analysis plus the `β′ℓ_P²`
+convention, **not** a derivation. Flagged `[OPEN, narrow]` in `docs/formalism.md`.
 
----
-
-### 1.4 Close open item 7 — overall sign of `L`
-
-**Problem.** [P2] Eq. (34) gives `L = −ln[(1−2x)²(1+x)⁴]`, which is **positive**
-for `x > 0`, while Eq. (11) defines `L := −Tr ln(G̃g̃⁻¹)` with an explicit
-leading minus on the entropy elsewhere. An overall sign does not change the area-law
-*scaling* but does change whether `S > 0`. Needs a stated convention before gate B
-reports numbers.
-
-**Pass condition:** an explicit statement of the sign convention in
-`docs/formalism.md` §6, a test asserting `S > 0` for Schwarzschild.
-**Estimate:** part of a session.
-**Tools:** read, pytest.
+3 new tests pin the three resolutions; `beta_from_newton` and 2 older tests
+corrected. 245 passed, 2 xfailed; gate A still passes.
 
 **Suggestion:** do 1.2–1.4 together as a single "close the open items" session —
 they are all convention/derivation work, no new code.
