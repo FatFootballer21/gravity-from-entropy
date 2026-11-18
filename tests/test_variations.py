@@ -18,6 +18,7 @@ from gfe.variations import (
     alpha_from_newton,
     beta_from_newton,
     check_gr_limit,
+    einstein_coupling,
     dressed_ricci_tensor,
     einstein_residual,
     kappa_from_couplings,
@@ -69,19 +70,76 @@ def test_beta_rejects_nonpositive_inputs():
         beta_from_newton(l_P=-1.0)
 
 
-def test_gr_limit_implies_alpha_prime_one_sixth():
-    """If Eq. (66) is to be Einstein's equation with kappa = 8 pi G_N, then
-    alpha' = 1/6. This is a genuine prediction, not an assumption."""
+def test_gr_limit_implies_alpha_prime_one():
+    """Einstein's equation with the STANDARD T, i.e. kappa = alpha/(6 beta).
+
+    The 6 is 2 (stress-energy convention) * 3 (from L -> 3 beta R). An earlier
+    version of this test asserted 1/6, from kappa = alpha/beta; that dropped the
+    6 and is falsified independently by [A5]'s omega_k table (see
+    test_alpha_prime_one_sixth_is_falsified_by_the_omega_table below).
+    """
     out = check_gr_limit(np.eye(4), np.zeros((4, 4)), 0.0, np.zeros((4, 4)))
-    assert out["alpha_prime_implied"] == pytest.approx(1.0 / 6.0)
+    assert out["alpha_prime_implied"] == pytest.approx(1.0)
+    assert out["kappa_relation"] == "alpha/(6 beta)"
 
 
-def test_kappa_ratio_is_eight_pi_Gn_when_alpha_is_gt_that_value():
-    G_N = 1.0
-    l_P = 1.0
+def test_einstein_coupling_gives_eight_pi_Gn_at_alpha_prime_one():
+    G_N, l_P = 1.0, 1.0
+    beta = beta_from_newton(G_N, l_P)
+    alpha = alpha_from_newton(1.0, l_P)
+    assert einstein_coupling(alpha, beta) == pytest.approx(8 * np.pi * G_N)
+
+
+def test_alpha_over_beta_is_48_pi_at_alpha_prime_one():
+    """alpha/beta = 48 pi G_N, the value [A5]'s omega_k table requires.
+
+    Both relations hold at once only because kappa = alpha/(6 beta):
+    alpha/beta = 48 pi G_N and alpha/(6 beta) = 8 pi G_N. With kappa = alpha/beta
+    the two would contradict by a factor 6.
+    """
+    G_N, l_P = 1.0, 1.0
+    beta = beta_from_newton(G_N, l_P)
+    alpha = alpha_from_newton(1.0, l_P)
+    assert alpha / beta == pytest.approx(48 * np.pi * G_N)
+    assert einstein_coupling(alpha, beta) == pytest.approx(8 * np.pi * G_N)
+    # consistent: the 6 relates them
+    assert (alpha / beta) / 6.0 == pytest.approx(einstein_coupling(alpha, beta))
+
+
+def test_alpha_prime_one_sixth_is_falsified_by_the_omega_table():
+    """alpha' = 1/6 gives alpha/beta = 8 pi, and 8 pi does NOT fit [A5]'s table.
+
+    This is the independent falsification that settled the alpha' question.
+    """
+    from gfe.validate.friedmann import curvature_omega, table_omega
+
+    G_N, l_P = 1.0, 1.0
     beta = beta_from_newton(G_N, l_P)
     alpha = alpha_from_newton(1.0 / 6.0, l_P)
-    assert kappa_from_couplings(alpha, beta) == pytest.approx(8 * np.pi * G_N)
+    assert alpha / beta == pytest.approx(8 * np.pi * G_N)
+
+    # Reproduce the table with 8 pi in place of 48 pi: it must fail.
+    for name in ("radiation", "dust", "vacuum"):
+        w = {"radiation": 1.0 / 3.0, "dust": 0.0, "vacuum": -1.0}[name]
+        rho_over_H2 = 3.0 / (8.0 * np.pi)
+        m0 = 0.5 * (-(1.0 + w) + (1.0 - w) / 4.0) * rho_over_H2
+        mi = 0.125 * (1.0 - w) * rho_over_H2
+        matter = np.array([0.0, m0, mi, 0.0, 0.0])
+        matter[3] *= 2.0
+        matter[4] *= 2.0
+        wrong = curvature_omega(w) - 8.0 * np.pi * matter
+        assert not np.allclose(wrong, table_omega(name), atol=1e-12)
+
+
+def test_kappa_from_couplings_is_the_paper_literal_ratio():
+    """`kappa_from_couplings` stays a verbatim transcription of [P1] Eq. (66).
+
+    It is NOT the coefficient of the standard stress-energy tensor; that is
+    `einstein_coupling`. They differ by exactly 6.
+    """
+    alpha, beta = 1.0, 1.0 / (48.0 * np.pi)
+    assert kappa_from_couplings(alpha, beta) == pytest.approx(48.0 * np.pi)
+    assert einstein_coupling(alpha, beta) == pytest.approx(8.0 * np.pi)
 
 
 # --------------------------------------------------------------------------

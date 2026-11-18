@@ -378,7 +378,7 @@ three backgrounds — an identity, and the check that settled the question.
 pins it, and `test_sector_two_reproduces_the_scalar_curvature` pins the block
 itself.
 
-**Consequence:** $\kappa = \alpha/\beta = 8\pi G_N$ and hence $\alpha' = 1/6$,
+**Consequence:** $\kappa_{\rm GR} = \alpha/(6\beta) = 8\pi G_N$ and hence $\alpha' = 1$,
 which was already unaffected, stands. Nothing else in the four discrepancies in
 this file is touched.
 

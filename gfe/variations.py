@@ -61,6 +61,7 @@ import numpy as np
 __all__ = [
     "beta_from_newton",
     "alpha_from_newton",
+    "einstein_coupling",
     "kappa_from_couplings",
     "gfield_constraint",
     "dressed_metric",
@@ -120,10 +121,57 @@ def alpha_from_newton(alpha_prime: float, l_P: float = 1.0, d: int = 4) -> float
 
 
 def kappa_from_couplings(alpha: float, beta: float) -> float:
-    """kappa = alpha / beta  ([P1] Eq. 66)."""
+    """`alpha / beta`, exactly as [P1] Eq. (66) prints it.
+
+    **This is not the coefficient of the standard stress-energy tensor.** [P1]
+    defines `T_mu_nu = -(1/sqrt|g|) dS_M/dg_mu_nu`, with no factor 2, and its
+    dressed Lagrangian already carries the 3 of `L_G -> 3R`. Those two factors
+    are why [P1] can write `kappa = alpha/beta`. For the coefficient multiplying
+    the *standard* `T_mu_nu = -(2/sqrt|g|) dS_M/dg^mu_nu` use
+    `einstein_coupling`, which is `alpha/(6*beta)`.
+
+    Kept as-is because it is a verbatim transcription of the paper; mixing the
+    two conventions is what produced the wrong `alpha'` for a while.
+    """
     if beta == 0:
         raise ValueError("beta must be nonzero")
     return alpha / beta
+
+
+def einstein_coupling(alpha: float, beta: float) -> float:
+    """`kappa_GR = alpha / (6 beta)`, the coefficient of the STANDARD `T_mu_nu`.
+
+    Derivation, from nothing but `L -> 3 beta R` (verified numerically by gate A
+    to 1e-9) and the standard definition of the stress-energy tensor. With
+
+        S = (1/l_P^4) Int sqrt|g| (3 beta R + alpha L_M),
+
+        delta Int sqrt|g| R   = -Int sqrt|g| G^{mu nu} delta g_{mu nu}
+        delta Int sqrt|g| L_M = -(1/2) Int sqrt|g| T^{mu nu} delta g_{mu nu}
+
+    so stationarity gives `3 beta G^{mu nu} + (alpha/2) T^{mu nu} = 0`, i.e.
+
+        G^{mu nu} = -(alpha/(6 beta)) T^{mu nu}.
+
+    The 6 is `2 * 3`: the 2 from the stress-energy convention and the 3 from
+    `L -> 3 beta R`. Neither is a convention that can be dropped -- dropping the
+    2 and keeping `kappa = alpha/beta` is exactly the error this function exists
+    to prevent.
+
+    With `beta = l_P^2/(48 pi G_N)`, requiring `kappa_GR = 8 pi G_N` gives
+    `alpha = 48 pi G_N beta = l_P^2`, i.e. `alpha' = 1` for `alpha = alpha' l_P^4`
+    at `l_P = 1`. Three independent checks agree on `alpha' = 1`:
+
+    * `alpha/beta = 48 pi G_N`, which is the only value reproducing every entry
+      of [A5]'s `omega_k` table (measured; `8 pi G` fails on `k = 1, 2`);
+    * `kappa_GR = 8 pi G_N`, the Einstein limit;
+    * `alpha'/(3 beta') = 16 pi` at `beta' = 1/(48 pi)`, [A5]'s own condition.
+
+    `alpha' = 1/6`, recorded earlier from `kappa = alpha/beta`, fails all three.
+    """
+    if beta == 0:
+        raise ValueError("beta must be nonzero")
+    return alpha / (6.0 * beta)
 
 
 # --------------------------------------------------------------------------
@@ -649,30 +697,39 @@ def check_gr_limit(
 ) -> dict:
     """Gate A: does the residual reduce to Einstein's equations?
 
-    At G = I (no dressing, Lambda_G = 0, no D term), Eq. (66) becomes
+    At G = I (no dressing, Lambda_G = 0, no D term), the equation becomes
 
-        R_{mu nu} - (1/2) g_{mu nu} R = kappa T_{mu nu}
+        R_{mu nu} - (1/2) g_{mu nu} R = kappa_GR T_{mu nu}
 
-    and kappa must equal 8 pi G_N. With alpha = alpha' l_P^4, beta = l_P^4/(48 pi G_N),
-    that requires
+    with `kappa_GR = alpha/(6 beta)` for the standard `T_mu_nu` (see
+    `einstein_coupling` for where the 6 comes from), and must equal `8 pi G_N`.
+    With `beta = l_P^2/(48 pi G_N)` that requires
 
-        kappa = alpha/beta = 48 pi G_N alpha'  = 8 pi G_N   =>   alpha' = 1/6.
+        alpha/(6 beta) = 8 pi G_N  =>  alpha = 48 pi G_N beta = l_P^2
+                                   =>  alpha' = 1   (at l_P = 1).
 
     **That is a prediction of the theory**, and a sharp thing to check: alpha'
     is not free if the Einstein limit is to have the correct normalisation.
-    Returns the numbers so a caller can see the discrepancy.
+
+    This previously returned `alpha' = 1/6`, from `kappa = alpha/beta`. That was
+    wrong: it omitted the factor 6, and `alpha' = 1/6` is independently falsified
+    by [A5]'s `omega_k` table, which needs `alpha/beta = 48 pi G_N` and gets only
+    `8 pi G_N` from `alpha' = 1/6` (measured; see gfe/validate/friedmann.py).
     """
     g = np.asarray(g, dtype=float)
     beta = beta_from_newton(G_N, l_P)
     kappa_needed = 8.0 * np.pi * G_N
-    alpha_prime_needed = kappa_needed * beta / l_P**4
+    alpha_needed = 6.0 * kappa_needed * beta
+    alpha_prime_needed = alpha_needed / l_P**4
 
     return {
         "beta": beta,
         "kappa_needed_for_newton": kappa_needed,
+        "kappa_relation": "alpha/(6 beta)",
         "alpha_prime_implied": alpha_prime_needed,
-        "alpha_implied": alpha_prime_needed * l_P**4,
-        "note": "alpha' = 1/6 gives kappa = 8 pi G_N at beta = lP^4/(48 pi G_N)",
+        "alpha_implied": alpha_needed,
+        "alpha_over_beta": alpha_needed / beta,
+        "note": "alpha' = 1 gives kappa_GR = alpha/(6 beta) = 8 pi G_N at beta = l_P^2/(48 pi G_N)",
     }
 
 
@@ -1075,28 +1132,37 @@ def check_gr_limit(
 ) -> dict:
     """Gate A: does the residual reduce to Einstein's equations?
 
-    At G = I (no dressing, Lambda_G = 0, no D term), Eq. (66) becomes
+    At G = I (no dressing, Lambda_G = 0, no D term), the equation becomes
 
-        R_{mu nu} - (1/2) g_{mu nu} R = kappa T_{mu nu}
+        R_{mu nu} - (1/2) g_{mu nu} R = kappa_GR T_{mu nu}
 
-    and kappa must equal 8 pi G_N. With alpha = alpha' l_P^4, beta = l_P^4/(48 pi G_N),
-    that requires
+    with `kappa_GR = alpha/(6 beta)` for the standard `T_mu_nu` (see
+    `einstein_coupling` for where the 6 comes from), and must equal `8 pi G_N`.
+    With `beta = l_P^2/(48 pi G_N)` that requires
 
-        kappa = alpha/beta = 48 pi G_N alpha'  = 8 pi G_N   =>   alpha' = 1/6.
+        alpha/(6 beta) = 8 pi G_N  =>  alpha = 48 pi G_N beta = l_P^2
+                                   =>  alpha' = 1   (at l_P = 1).
 
     **That is a prediction of the theory**, and a sharp thing to check: alpha'
     is not free if the Einstein limit is to have the correct normalisation.
-    Returns the numbers so a caller can see the discrepancy.
+
+    This previously returned `alpha' = 1/6`, from `kappa = alpha/beta`. That was
+    wrong: it omitted the factor 6, and `alpha' = 1/6` is independently falsified
+    by [A5]'s `omega_k` table, which needs `alpha/beta = 48 pi G_N` and gets only
+    `8 pi G_N` from `alpha' = 1/6` (measured; see gfe/validate/friedmann.py).
     """
     g = np.asarray(g, dtype=float)
     beta = beta_from_newton(G_N, l_P)
     kappa_needed = 8.0 * np.pi * G_N
-    alpha_prime_needed = kappa_needed * beta / l_P**4
+    alpha_needed = 6.0 * kappa_needed * beta
+    alpha_prime_needed = alpha_needed / l_P**4
 
     return {
         "beta": beta,
         "kappa_needed_for_newton": kappa_needed,
+        "kappa_relation": "alpha/(6 beta)",
         "alpha_prime_implied": alpha_prime_needed,
-        "alpha_implied": alpha_prime_needed * l_P**4,
-        "note": "alpha' = 1/6 gives kappa = 8 pi G_N at beta = lP^4/(48 pi G_N)",
+        "alpha_implied": alpha_needed,
+        "alpha_over_beta": alpha_needed / beta,
+        "note": "alpha' = 1 gives kappa_GR = alpha/(6 beta) = 8 pi G_N at beta = l_P^2/(48 pi G_N)",
     }

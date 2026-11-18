@@ -403,31 +403,50 @@ the $\omega_k$ table: (i) it is the only value that reproduces every entry of
 (ii) it is the same $48\pi$ as in $\beta = \ell_P^2/(48\pi G_N)$ from gate B and
 [P6] Eq. (betamatch).
 
-**But this is NOT the same quantity as the $\kappa$ in the field equations.**
-[A5] Eq. (GfEeq) prints the source as $\alpha/(2\beta)\,\mathcal{T}_{\mu\nu}$,
-while [P1] Eq. (66) has $\kappa T_{\mu\nu}$ with $\kappa = \alpha/\beta$. So
-[A5]'s coupling to the stress tensor is $\alpha/(2\beta) = 24\pi\ell_P^2$, and
-gate A's GR limit needs $\kappa\cdot(\text{overall scale}) = 8\pi G_N$. Measured
-ratio between the two readings: **exactly 6** ($48\pi/8\pi$). Reducing it to 3
-via the $1/2$ in [A5]'s source still leaves a factor 2.
+**The relation to $\kappa$ — RESOLVED.** The physical coupling to the *standard*
+stress-energy tensor is
 
-**`[OPEN]`** So the following cannot all be true simultaneously with the
-$\ell_P$/dimension counting used elsewhere in these notes:
+$$\kappa_{\rm GR} = \frac{\alpha}{6\beta},$$
 
-- $\beta = \ell_P^2/(48\pi G_N)$ (gate B, [P6]) — used, verified;
-- $\alpha/\beta = 48\pi G_N$ (reproduces [A5]'s table) — used, verified;
-- $\kappa = \alpha/\beta$ (gate A's [P1] Eq. 66) — used, verified;
-- $\kappa = 8\pi G_N$ (Einstein limit) — verified in gate A as
-  `alpha_prime_implied = 1/6`.
+where $6 = 2\times 3$: the $2$ from the stress-energy convention
+$T_{\mu\nu} = -(2/\sqrt{|g|})\,\delta S_M/\delta g^{\mu\nu}$, and the $3$ from
+$\mathcal{L}\to 3\beta R$. Derivation from nothing but $\mathcal{L}\to 3\beta R$
+(verified numerically by gate A to $1\times10^{-9}$):
 
-The measurements are each solid; the *map between* $\alpha$, $\beta$ and $G_N$
-for a general $\ell_P$ is what does not close. Same shape of problem as the
-already-recorded [P1] $\alpha = \alpha'\ell_P^4$ vs $\alpha = \alpha'\ell_P^d$
-inconsistency. It does not affect gates A, B or C, because each gate tests an
-identity among the $\alpha$-independently fixed quantities: gate A's $3\beta R$
-has no $\alpha$; gate B's $L(r)$ has no $\alpha$; gate C's table uses
-$\alpha/\beta$ as an empirically fixed ratio and does not need $\alpha
-\leftrightarrow G_N$.
+$$S = \frac{1}{\ell_P^4}\int\!\sqrt{|g|}\,(3\beta R + \alpha\mathcal{L}_M)
+\;\Longrightarrow\;
+3\beta G^{\mu\nu} + \tfrac{\alpha}{2}T^{\mu\nu} = 0
+\;\Longrightarrow\;
+G^{\mu\nu} = -\frac{\alpha}{6\beta}T^{\mu\nu}.$$
+
+Requiring $\kappa_{\rm GR} = 8\pi G_N$ with $\beta = \ell_P^2/(48\pi G_N)$ gives
+
+$$\alpha = 6\beta\kappa_{\rm GR} = 48\pi G_N\beta = \ell_P^2
+\quad\Longrightarrow\quad \alpha/\beta = 48\pi G_N.$$
+
+**Three independent statements now agree, and they agree only at $\alpha' = 1$:**
+
+| statement | source | value at $\alpha'=1$ | value at $\alpha'=1/6$ |
+|---|---|---|---|
+| $\alpha/\beta = 48\pi G_N$ | [A5]'s $\omega_k$ table (**measured**) | $48\pi$ ✓ | $8\pi$ ✗ |
+| $\kappa_{\rm GR} = \alpha/(6\beta) = 8\pi G_N$ | Einstein limit | $8\pi$ ✓ | $4.19$ ✗ |
+| $\alpha'/(3\beta') = 16\pi$ | [A5] line 263 | $16\pi$ ✓ | $8.38$ ✗ |
+
+`alpha_prime_implied` is therefore **$1$**, not $1/6$. The earlier $1/6$ came
+from writing $\kappa = \alpha/\beta$, which drops the factor $6$; the third
+column is that value, and it fails all three tests. The falsification by [A5]'s
+table is independent of the field-equation convention, so it is the decisive
+one — see `test_alpha_prime_one_sixth_is_falsified_by_the_omega_table`.
+
+**Why the papers look inconsistent.** [P1] Eq. (66) prints $\kappa = \alpha/\beta$
+with $T_{\mu\nu} = -(1/\sqrt{|g|})\delta S_M/\delta g_{\mu\nu}$, *without* the
+factor 2, and its dressed Lagrangian already carries the 3 of $\mathcal{L}_G
+\to 3R$. Both factors are absorbed into their $\kappa$. [A5] Eq. (GfEeq) prints
+$\alpha/(2\beta)$, absorbing only the 2. Neither is wrong as a transcription;
+they are different conventions, and $\alpha/(6\beta)$ is the one that multiplies
+the standard $T_{\mu\nu}$. `gfe.variations.kappa_from_couplings` reproduces
+[P1]'s literal ratio; `gfe.variations.einstein_coupling` gives $\alpha/(6\beta)$
+and is what the Einstein limit uses.
 
 **Three normalisation conventions in the literature, not yet reconciled:**
 
@@ -454,16 +473,33 @@ coefficient of $R$ is $3\beta$ *and* $1/(16\pi G)$ when matched.
 
 These are not resolved by [P1]-[P3]. Each will change the code.
 
-0. **The $\alpha \leftrightarrow \beta \leftrightarrow G_N$ map does not close
-   — OPEN.** $\alpha/\beta = 48\pi G_N$ is required to reproduce [A5]'s $\omega_k$
-   table and is measured; $\kappa = \alpha/\beta = 8\pi G_N$ is required by gate
-   A's Einstein limit and is measured. Those two readings differ by exactly 6
-   (3 after allowing for the $1/2$ in [A5]'s $\alpha/(2\beta)$ source). Both
-   measurements are solid in isolation; what fails is the dimensional map
-   between $\alpha$, $\beta$ and $G_N$, exactly as in [P1]'s
-   $\alpha = \alpha'\ell_P^4$ vs $\alpha'\ell_P^d$. **Does not affect gates A, B
-   or C**, since each tests an identity among quantities that are individually
-   pinned without that map. It *will* block any absolute numerical prediction.
+0. **The $\alpha \leftrightarrow \beta \leftrightarrow G_N$ map — RESOLVED
+   (the ratio; the $\ell_P$ power is not).** The conflict was that
+   $\alpha/\beta = 48\pi G_N$ is required to reproduce [A5]'s $\omega_k$ table
+   (measured) while the Einstein limit looked like it required
+   $\kappa = \alpha/\beta = 8\pi G_N$, a factor 6 apart.
+
+   **Resolution:** $\kappa$ in the Einstein limit is *not* $\alpha/\beta$. For the
+   standard stress-energy tensor it is
+
+   $$\kappa_{\rm GR} = \frac{\alpha}{6\beta},$$
+
+   where $6 = 2\times 3$: the 2 from
+   $T_{\mu\nu} = -(2/\sqrt{|g|})\delta S_M/\delta g^{\mu\nu}$, and the 3 from
+   $\mathcal{L}\to 3\beta R$. Full derivation and the three-way consistency
+   table are in §6. Then $\alpha/\beta = 48\pi G_N$ and $\kappa_{\rm GR} = 8\pi G_N$
+   hold simultaneously at $\alpha' = 1$, and $\alpha'/(3\beta') = 16\pi$ reproduces
+   [A5]'s own condition. `alpha_prime_implied` is **1**.
+
+   Falsification of the old $\alpha' = 1/6$ is independent of any field-equation
+   convention: it gives $\alpha/\beta = 8\pi G_N$, and $8\pi$ measurably does not
+   reproduce [A5]'s table.
+   `tests/test_variations.py::test_alpha_prime_one_sixth_is_falsified_by_the_omega_table`.
+
+   **Still open (narrow):** the *power* of $\ell_P$ in $\alpha = \alpha'\ell_P^d$
+   vs $\alpha'\ell_P^4$, i.e. whether $[\alpha] = $ length$^2$ or length$^4$. The
+   numerical value $\alpha' = 1$ is fixed; its units are not. Only matters for a
+   dimensionful statement with $\ell_P \ne 1$.
 
 1. **$M_{(2)}$ from a general $\zeta$ — PARTIALLY RESOLVED.** For a pure scalar,
    [P7] Eq. 14 states $M_{(2)} = 0$ outright, and we have verified that the
@@ -630,20 +666,21 @@ $\hbar = c = 1$, the two statements agree. The dimensionless coefficient is
 
 $$\beta' = \frac{1}{48\pi}.$$
 
-### A sharp consequence: alpha' is not free
+### alpha' is forced to 1
 
-$\kappa = \alpha/\beta$ ([P1] Eq. 66) and the Einstein limit needs
-$\kappa = 8\pi G_N$. With $\alpha = \alpha'\ell_P^4$ and the $\beta$ above,
+$\kappa_{\rm GR} = \alpha/(6\beta)$ (see §6) and the Einstein limit needs
+$\kappa_{\rm GR} = 8\pi G_N$. With $\alpha = \alpha'\ell_P^4$ and
+$\beta = \ell_P^2/(48\pi G_N)$,
 
-$$8\pi G_N = \frac{\alpha'\ell_P^4}{\ell_P^4/(48\pi G_N)} = 48\pi G_N\alpha'
-\quad\Longrightarrow\quad \alpha' = \frac{1}{6}.$$
+$$8\pi G_N = \frac{\alpha'\ell_P^4}{6\,\ell_P^2/(48\pi G_N)}
+= 8\pi G_N\,\alpha'
+\quad\Longrightarrow\quad \alpha' = 1.$$
 
-So if Eq. (66) is to reproduce Newtonian gravity with the standard
-normalisation, $\alpha' = 1/6$ is **forced**, not chosen.
-`gfe.variations.check_gr_limit` reports this. Worth watching: none of the papers
-states $\alpha' = 1/6$ explicitly, so either it is assumed implicit in their
-units or there is a residual factor to find. Recorded as an open question, not a
-contradiction.
+So if the field equations are to reproduce Newtonian gravity with the standard
+normalisation, $\alpha' = 1$ is **forced**, not chosen.
+`gfe.variations.check_gr_limit` reports this, and it is corroborated
+independently by [A5]'s $\omega_k$ table, which needs $\alpha/\beta = 48\pi G_N$
+and is measurably incompatible with $\alpha' = 1/6$ (which gives $8\pi G_N$).
 
 ---
 

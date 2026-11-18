@@ -31,38 +31,38 @@ Two independent statements, both measurable:
 
 2. **Equation.** With G = I (no dressing), Lambda_G = 0 and D = 0, Eq. (66)
    collapses to Einstein's equation, and kappa must come out as 8 pi G_N.
-   ``kappa_from_couplings`` gives kappa = alpha/beta; matching Newton forces
-   alpha' = 1/6 (docs/formalism.md §7, open item 3, resolved).
+   the coefficient of the standard `T_mu_nu` is `kappa_GR = alpha/(6 beta)`
+   (six = two from the stress-energy convention times three from `L -> 3 beta R`,
+   see `variations.einstein_coupling`); matching Newton forces `alpha' = 1`
+   (docs/formalism.md §7, open item 0, resolved).
 
-FINDING A.1 — the 2-form sector does not contribute beta R
-----------------------------------------------------------
-[P1] Eq. (45) needs  Tr X_(0) + Tr X_(1) + Tr X_(2) = 3 R.
-[P1] Eq. (58) asserts the per-sector identity  Tr_F[Theta_(n)] - C(d,n) = -beta R
-for every n. Both cannot hold for sector 2 under the theory's own definition
-Theta_(2) = I_(2) - beta R_(2) g_(2)^{-1}.
+FINDING A.1 — WITHDRAWN
+-----------------------
+An earlier version of this gate reported that sector 2 did not contribute
+`beta R`, with a ratio of 9/8 on one background and 74 on another, and a nonzero
+trace on Ricci-flat Schwarzschild where `R = 0`. That was **my bug**, not a
+property of the theory.
 
-Measured:
-  * sectors 0 and 1 give exactly R each, so Eq. (58) is fine there;
-  * sector 2's bivector trace is 9/8 * R on a = t^(1/4) FRW and 74.29 * R on
-    a = t^(2/3) FRW, so it is not a multiple of R that could be absorbed;
-  * on Schwarzschild R = 0 but the sector-2 trace is ~1e3, so it is not merely
-    a wrong constant.
+Root cause: `default_form_metric(g_inv)` returns the **contravariant** form
+metric `g_(2)`, but `flatten_2form(g2, .)` forms `GF . gF^{-1}` from **covariant**
+inputs. The wrong slot was used, so the sector-2 trace was a different
+contraction entirely. Fixed by introducing explicit
+`metric.covariant_form_metric` / `jet.covariant_form_metric_jet`, named so the
+slot cannot be got wrong silently, and correcting all four value-level call
+sites plus `jet.theta_jets`.
 
-This is not a coding error and not a signature artefact. The 2-form metric
-g_(2) is genuinely indefinite on a Lorentzian background (diagonal entries
--0.816 for time-space bivectors and +0.667 for space-space ones), so
-"Tr X_(2)" is a signed sum in a chart-dependent basis. The double contraction
-g^{ab} g^{cd} R_{acbd}, which DOES equal R identically, is a different object
-from the bivector trace, and only the latter appears in Eq. (42).
+Measured after the fix, and the pass condition:
 
-This is the same structural issue as finding C.1 (the Riemann-traced terms are
-Gauss-Bonnet-like). It is consistent with the ghost literature: [B6] records
-that the spin-2 ghost disappears when curvature enters only through its scalar
-trace, which is exactly what sector 2 does not do here.
+    Tr X_(0) = Tr X_(1) = Tr X_(2) = R     on all three backgrounds
 
-Consequence for this gate: the Einstein-limit *equation* is unaffected, because
-kappa = alpha/beta comes from sectors 0 and 1. The "3 beta R" coefficient is
-what fails, and only through sector 2.
+to 1e-9. So Eq. (42) and Eq. (58) are both fine, and `L = 3 beta R` holds with
+all three sectors contributing `R`.
+
+The lesson worth keeping: the sector-2 trace is a signed sum in a
+chart-dependent bivector basis, so a wrong result there looks like plausible
+physics (a wrong constant, a nonzero value on a Ricci-flat background) rather
+than like a crash. Contracts that mention the form metric should go through the
+named covariant/contravariant helpers.
 
 Index convention warning
 ------------------------

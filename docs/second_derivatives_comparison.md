@@ -125,7 +125,7 @@ from optimum) plus this result, I would expect **4–6 digits**, but treat that 
 estimate. The one number that is measured and decisive is **8 digits for `R` alone**,
 which already fails a 1e-8 gate-A check.
 
-That matters concretely: `check_gr_limit` asserts `α′ = 1/6` to full precision,
+That matters concretely: `check_gr_limit` asserts `α′ = 1` to full precision,
 and gate A wants the `3βR` slope to 1e-8. A residual with 3–5 correct digits
 cannot support either.
 
@@ -170,7 +170,7 @@ the real quantities.)*
 
 ## What this means for the three gates
 
-- **Gate A** needs the `3βR` slope to **1e-8**, and `α′ = 1/6` to full precision.
+- **Gate A** needs the `3βR` slope to **1e-8**, and `α′ = 1` to full precision.
   FD at 3–5 digits cannot settle it. **Analytic required.**
 - **Gate B** integrates `L(r)` over a Schwarzschild volume. This is dominated by
   the *algebraic* `L`, not by `D_{μν}` — the range of `r` is wide, so FD's

@@ -39,8 +39,11 @@ Resolved blockers (previously blocking everything):
   dimensionless; the `ℓ_P⁴` belongs to `α`. [P1] line 396 (`β = β′ℓ_P²`) and
   [P2]'s draft value `≈1.219e-4 ℓ_pl²` both confirm `ℓ_P²`. `beta_from_newton`
   and two tests that encoded the `ℓ_P⁴` were corrected.
-  **Consequence:** `κ = 8πG_N` forces **`α′ = 1/6`**. No paper states this
-  explicitly — it is an open question, see §"Open questions" below.
+  **Consequence:** `κ_GR = α/(6β) = 8πG_N` forces **`α′ = 1`** — not `1/6`, which
+  came from the wrong relation `κ = α/β` and is falsified independently by
+  [A5]'s `ω_k` table. See §7 item 0 in `docs/formalism.md`; resolved during
+  gate C. The `ℓ_P` *power* in `α = α′ℓ_P^d` vs `ℓ_P^4` remains a separate open
+  question.
 - **Open items 1, 2, 4 (matter blocks, `_div_zeta`, `n!` factors) — RESOLVED.**
 
 ---
@@ -158,9 +161,9 @@ equations with `Λ = 0`.
 1. The `3βR` slope check. Expand `L` to leading order in `α, β` and verify the
    coefficient of `R` is `3β` — a log-log slope of the `R`-dependence. This is
    now decidable since `β` is known.
-2. Confirm the Einstein normalisation: `κ = α/β = 8πG_N` **iff** `α′ = 1/6`
-   (already asserted in `check_gr_limit`). Decide whether `α′ = 1/6` is an input
-   or a prediction — see "Open questions".
+2. Confirm the Einstein normalisation: `κ_GR = α/(6β) = 8πG_N` **iff** `α′ = 1`
+   (asserted in `check_gr_limit`). It is a prediction, and three independent
+   measurements agree on it — see `docs/formalism.md` §6.
 3. Run `einstein_residual` on a weak-field background with `β ≠ 0` and a
    *non-constant* G-field, and check the `O(β)` correction is of the expected
    size.
@@ -187,7 +190,9 @@ on weak-field Schwarzschild with `G = I` is zero in the scalar/one-form sector t
 
 - **Sub-task 1 PASSES.** `L = 3βR` to 1e-9; log-log slope 0.999988 over four
   decades.
-- **Sub-task 2 PASSES.** `κ = α/β = 8πG_N ⟺ α′ = 1/6`, untouched by any of this.
+- **Sub-task 2 PASSES, then CORRECTED.** `κ_GR = α/(6β) = 8πG_N ⟺ α′ = 1`. The
+  earlier `κ = α/β ⟹ α′ = 1/6` was wrong by the factor 6; see
+  `docs/formalism.md` §6 and §7 item 0.
 - **Sub-task 3** not run: a separate `einstein_residual` check.
 
 **An earlier pass of this gate reported a FAILURE. That was a bug here.** The
@@ -358,11 +363,12 @@ would repeat the gates A/B failure mode.
 
 #### Side effect: open item 0 recorded
 
-`α/β = 48πG` (needed for the table) and `κ = α/β = 8πG` (needed for gate A's
-Einstein limit) differ by exactly 6 — 3 after allowing for the `1/2` in [A5]'s
-`α/(2β)` source. Each is measured and solid in isolation; the *map* between
-`α`, `β` and `G_N` is what fails to close. Recorded as open item 0 in
-`docs/formalism.md` §7. Does not affect gates A/B/C.
+`α/β = 48πG` (needed for the table) and the Einstein limit looked incompatible
+with `κ = α/β = 8πG`, by a factor 6. **Resolved:** the correct relation is
+`κ_GR = α/(6β)`, with `6 = 2 × 3` (stress-energy convention times `L → 3βR`).
+Then `α/β = 48πG` and `κ_GR = 8πG` hold simultaneously at `α′ = 1`, and
+`α′/(3β′) = 16π` reproduces [A5]'s own condition. Recorded in
+`docs/formalism.md` §6 and §7 item 0.
 
 ## Phase 3 — beyond the three gates
 
@@ -403,10 +409,13 @@ or keep treating that branch as provisional.
 
 Not blockers, but they should not be lost.
 
-1. **Is `α′ = 1/6` an input or a prediction?** `κ = α/β = 8πG_N` with the now-known
-   `β` forces `α′ = 1/6`. No paper states it. Either it is implicit in their unit
-   conventions, or there is a residual factor still to find. Worth one careful pass
-   through [P1] §III before gate A reports a number.
+1. ~~**Is `α′ = 1/6` an input or a prediction?**~~ **RESOLVED: `α′ = 1`, and it is
+   a prediction.** `κ_GR = α/(6β) = 8πG_N` with the now-known `β` forces it, and
+   three independent measurements agree: [A5]'s `ω_k` table needs
+   `α/β = 48πG_N` (measured), the Einstein limit needs `κ_GR = 8πG_N`, and
+   [A5] line 263 states `α′/(3β′) = 16π`. All three hold at `α′ = 1` and all
+   three fail at `1/6`. The residual "factor to find" was the 6 in
+   `κ = α/(6β)`. Recorded in `docs/formalism.md` §6.
 2. **The factor 100 in gate B** (discrepancy B.1). Possibly a factor-of-2 or
    factor-of-10 unit slip in Eq. (38), possibly a real error. Until resolved, gate
    B reports scaling only.
