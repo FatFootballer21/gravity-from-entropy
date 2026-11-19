@@ -416,7 +416,118 @@ and `alpha_prime_implied` is then exactly $1$ at every $\ell_P$.
 python3 -m pytest tests/ -q
 ```
 
-Expected: 39 passed, 2 xfailed. The two `xfail`s are B.1 and B.2 above and are
-marked `strict=True` so that if a future version of the paper (or a correction
-found in the literature) makes those equations consistent, the suite will
-*loudly* tell us rather than silently keep them excluded.
+Expected: 321 passed, 0 xfailed. (B.1 and B.2 are no longer `xfail`ed — see
+§Gate B; both alleged discrepancies were a prefactor transcription bug in our own
+test, and both now assert.)
+
+
+---
+
+## E. Phase 3 rung 3: the matter sector does not reduce to GR — and why
+
+**Status: stopped at a diagnosis, not papered over.** Rung 2 established the
+curvature-sector Modified Friedmann equation (see `gfe/frw_dynamics.py`). Rung 3
+asked for the matter sector. It does not close, and the way it fails is
+informative, so it is recorded here rather than fitted away.
+
+### E.1 A `[OPEN]` item that was never open
+
+A blocker was previously claimed: that `sum_k z_k M_k` is not the stress-energy
+trace `T^mu_mu = rho - 3p`. That comparison was simply the **wrong target**, and
+the claim is withdrawn.
+
+[A5] (arXiv:2510.22545) gives, with `d = 4` and `U_mu = (1,0,0,0)`,
+
+```
+[M_(1)]^0_0 = (1/2)[ -(1+w) + (1-w)/d ] rho
+[M_(1)]^i_j = delta^i_j (1/(2d))(1-w) rho
+```
+
+which is *exactly* what `gfe.validate.friedmann.eigenvalues` already had. Taking
+the full trace in the 1-form sector with the degeneracy `z = (1,1,3,3,3)` applied
+to the five slots `[0, m0, mi, 0, 0]`:
+
+```
+sum_k z_k M_k = m0 + 3 mi
+              = rho[ -(1+w)/2 + (1-w)/8 + 3(1-w)/8 ]
+              = -w rho
+```
+
+and therefore
+
+```
+L_M = -Tr_F(M g^-1) = -sum_k z_k M_k = w rho = p   (exactly, for every w)
+```
+
+**Verified numerically for `w = 0, 1/3, 1/2, 1, -1`: agreement to 1e-14.** So
+[A5]'s `M_(1)` is the standard "pressure as Lagrangian" perfect-fluid convention,
+`L_M = p`, and there is no normalisation ambiguity to resolve. The item is closed.
+
+### E.2 The reduced-action constraint does not reproduce the Friedmann equation
+
+With that matter sector in place, `u_k = beta(A_k H^2 + B_k Hdot) - alpha M_k`
+and `alpha = 48 pi G beta`, the leading-order expansion of the rung-2 constraint
+gives
+
+```
+C = L - H L_H - Hdot L_Hdot  ~  beta[ -36 H^2 + 48 pi G (sum_k z_k M_k) ]
+                             =  beta[ -36 H^2 - 48 pi G w rho ]
+```
+
+Evaluated **on a GR power-law background** (`3H^2 = 8 pi G rho`,
+`Hdot = -(3/2)(1+w)H^2`, `rho = 3H^2/(8 pi G)`), this predicts
+
+```
+C / (beta H^2) = -(36 - 18 w)
+```
+
+Measured at `beta = 1e-3`, `H = 0.5`:
+
+| `w` | predicted `C/(beta H^2)` | measured |
+|---|---|---|
+| 0 (dust) | −36 | −36.0093 |
+| 1/3 (radiation) | −30 | −29.9944 |
+| 1 (stiff) | −18 | −17.9640 |
+
+The formula is confirmed and **it is not zero**: a GR power-law is not a solution
+of the constraint. Equivalently, the matter-sector constraint would reproduce GR
+only if `sum_k z_k M_k = -2 rho`, independent of `w`; [A5] gives `-w rho`. The
+ratio is `w/2`, so **no constant rescaling of `alpha` repairs it** (it would need
+`w = 2`).
+
+### E.3 Diagnosis: matter has two distinct roles and the reduced action sees one
+
+In the field equations of the formalism,
+
+```
+R_{G(mu nu)} - (1/2) g_{mu nu} (R_G - 2 Lambda_G) + D_{mu nu} = kappa T_{mu nu}
+```
+
+`M` appears in **two** places:
+
+1. **Dressing.** `G~ = I~ + alpha M~ - beta R~` feeds `R_G`, `Lambda_G` and
+   `D_{mu nu}`. This is what `-alpha M_k` inside `u_k` encodes.
+2. **Source.** `kappa T_{mu nu}` on the right-hand side. This is *not* in `u_k` at
+   all, and `T_{mu nu}` is the metric variation of `sqrt|g| L_M`, not the same
+   object as `M_k`.
+
+The minisuperspace Lagrangian `L = -sum_k z_k ln(1 - u_k)` captures role 1 only.
+Role 2 was never in it, so the `rho` that GR requires as a source is simply
+absent. This is a structural omission in the *reduction*, not an error in the
+constraint: the constraint was independently verified to equal the raw lapse
+variation `d/dN[N a^3 L]` to **3e-10**, and it reproduces the GR vacuum answer
+(`H = 0`) exactly.
+
+### E.4 Consequence for the plan
+
+The matter-sector Friedmann equation must be built from the **full field-equation
+residual** — `gfe.variations.einstein_residual`, the direct transcription of [P1]
+Eq. (66) — and not from the reduced minisuperspace action. Budget for reading the
+`D_{mu nu}` and `R_G` matter dependence there, and validate against
+`3H^2 = 8 pi G rho` at `alpha -> 0`.
+
+**This is the failure mode the gates were built to catch.** A fit to
+`sum_k z_k M_k = -2 rho` (or a rescaled `alpha`) would have produced a
+"correct-looking" Friedmann equation for exactly one fluid and then been wrong for
+every other. Measuring `C/(beta H^2)` against the closed form `-(36-18w)` instead
+of against zero is what exposed it.
