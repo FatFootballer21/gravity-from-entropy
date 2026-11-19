@@ -255,9 +255,9 @@ GfE Lagrangian *evaluated on* a Friedmann background, with $\tilde G = \tilde I$
 reduces to $3\beta R$ in the low-energy limit at the stated order. That is
 exactly the approximation [A5] makes, and it is what "GfE solutions are well
 approximated by Friedmann cosmologies" means at this order. A genuinely modified
-$H(a)$ would need the normalisation of $\beta$ beyond the $\ell_P^2$ convention,
-which no paper pins down — attempting it would repeat the failure mode of
-gates A and B.
+$H(a)$ would need the full modified field equations solved, which is phase 3
+work and depends on the $\tilde G \ne \tilde I$ dressing. It is *not* blocked on
+the $\beta$ normalisation, which is now pinned ([P6] Eq. (Geff)).
 
 ---
 
@@ -384,20 +384,29 @@ this file is touched.
 
 ### Side findings about [P1], recorded but not acted on
 
-- **Dimension inconsistency.** Line 396 writes $\beta = \beta'\ell_P^2$, while
-  line 556 writes $\alpha = \alpha'\ell_P^4$ and lines 219/396 write
-  $\alpha = \alpha'\ell_P^d$. These cannot all hold for general $d$.
+- **$\ell_P$ powers — RESOLVED, they are not inconsistent.** Line 396 writes
+  $\beta = \beta'\ell_P^2$, line 556 writes $\alpha = \alpha'\ell_P^4$, and lines
+  219/396 write $\alpha = \alpha'\ell_P^d$. Since $d = 4$ is the only dimension
+  used, and line 556 is explicitly speaking of it ("in the main body of this
+  paper"), $\ell_P^d \equiv \ell_P^4$ and all three statements agree. There was
+  nothing to reconcile. The dimensions are forced anyway: $[R] = \text{length}^{-2}$
+  (measured, exponent $-2.0000000000$), $[\mathcal{L}_M] = \text{length}^{-4}$, so
+  $[\alpha] = \text{length}^4$ and $[\beta] = \text{length}^2$.
 - **The $2K_{ab}$ normalisation is only stated for a diagonal basis**, in [B5]
   App. A. It generalises correctly (measured on FRW), but no paper states the
   general form.
 
-`[OPEN]` The $\beta = 1/(48\pi)$ Planck-unit normalisation was derived earlier
-under open item 3 and should be re-derived against the source text in light of
-the $\ell_P^2$ vs $\ell_P^4$ inconsistency above.
+`[CLOSED]` The $\beta$ normalisation is now pinned by [P6] Eq. (Geff),
+$G_{\rm eff} = \ell_P^4/(48\pi\beta)$, which inverts to
+$\beta = \ell_P^4/(48\pi G_N)$ with no freedom; in Planck units
+$\beta = 1/(48\pi)$. Note that $\ell_P^2/G_N$ is *dimensionless*, so a $\beta$
+written that way returns the dimensionless $\beta'$ rather than $\beta$ — correct
+only at $\ell_P = 1$. `gfe.variations.beta_from_newton` uses the $\ell_P^4$ form,
+and `alpha_prime_implied` is then exactly $1$ at every $\ell_P$.
 
 ## Gate C — Friedmann recovery
 
-Not started. Phase 3. Depends on [P3].
+**PASSES.** See §Gate C above.
 
 ---
 

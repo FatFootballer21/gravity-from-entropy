@@ -39,23 +39,40 @@ def test_beta_in_planck_units_is_one_over_48pi():
 def test_beta_from_newton_reproduces_effective_coupling():
     """beta -> A -> G_eff must come back to G_N. Round trip.
 
-    A = 3 beta / l_P^2, NOT / l_P^4: L = 3 beta R and R carries l_P^-2, while the
-    action's overall 1/l_P^4 multiplies the whole Lagrangian, not beta.
+    A = 3 beta / l_P^4 -- [P6]'s own coefficient (its Eq. 41), not adjusted here.
+    This test is only meaningful if A is written exactly as [P6] prints it;
+    an earlier version used A = 3 beta / l_P^2, which compensated for the l_P^2
+    error in beta and so passed by construction.
     """
     for G_N, l_P in [(1.0, 1.0), (2.5, 0.3), (0.01, 4.0)]:
         beta = beta_from_newton(G_N, l_P)
-        A = 3.0 * beta / l_P**2
+        A = 3.0 * beta / l_P**4
         G_eff = 1.0 / (16.0 * np.pi * A)
         assert G_eff == pytest.approx(G_N, rel=1e-14)
 
 
-def test_beta_scales_as_second_power_of_planck_length():
-    """beta = l_P^2/(48 pi G_N).
+def test_beta_carries_fourth_power_of_planck_length_at_fixed_newton():
+    """beta = l_P^4/(48 pi G_N): fourth power of l_P when G_N is held fixed.
 
-    Pinned against the fourth power: l_P^4 belongs to alpha, and writing it here
-    (as an earlier version did) silently changed beta's mass dimension.
+    G_N and l_P are not independent in c = hbar = 1 (G_N = l_P^2), so this is the
+    off-shell scaling of the formula, not a physical one. The physical locus is
+    tested separately below.
     """
-    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(4.0)
+    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(16.0)
+
+
+def test_beta_scales_as_second_power_of_planck_length_on_the_physical_locus():
+    """Along G_N = l_P^2, beta = l_P^2/(48 pi): second power.
+
+    This is [P1] line 396 (beta = beta' l_P^2) and [P6] Eq. (betamatch)
+    (beta = m_pl^2/(48 pi)) -- the same statement, and the only one that is
+    physically reachable. Both forms of beta_from_newton agree here, which is
+    exactly why the l_P^2 error was invisible to every gate.
+    """
+    for l_P in (0.5, 1.0, 2.0, 3.7):
+        G_N = l_P**2
+        assert beta_from_newton(G_N, l_P) == pytest.approx(l_P**2 / (48 * np.pi), rel=1e-14)
+    assert beta_from_newton(4.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(4.0)
 
 
 def test_alpha_scales_as_fourth_power_of_planck_length():
@@ -568,10 +585,15 @@ def test_beta_is_dimensionally_length_squared():
     """Open item 6: beta carries l_P^2, alpha carries l_P^4.
 
     L = 3 beta R is dimensionless with [R] = length^-2, so [beta] = length^2.
-    The l_P^4 that once appeared in beta_from_newton belongs to alpha, which
-    multiplies a dimension-length^-4 matter block.
+    Both couplings therefore carry l_P^4/G_N's *unit*, i.e. beta = beta' l_P^2
+    and alpha = alpha' l_P^d. Note that l_P^2/G_N is dimensionless, so the
+    formula that returns it returns beta' rather than beta.
     """
-    assert beta_from_newton(1.0, 2.0) / beta_from_newton(1.0, 1.0) == pytest.approx(4.0)
+    for l_P in (0.5, 1.0, 2.0):
+        for G_N in (0.25, 1.0, 4.0):
+            # fourth power of l_P at fixed G_N: [l_P^4/G_N] = length^2
+            assert alpha_from_newton(1.0, l_P) == pytest.approx(l_P**4)
+            assert beta_from_newton(G_N, l_P) / beta_from_newton(G_N, 1.0) == pytest.approx(l_P**4)
     assert alpha_from_newton(1.0, 2.0) / alpha_from_newton(1.0, 1.0) == pytest.approx(16.0)
 
 
@@ -600,3 +622,71 @@ def test_lagrangian_sign_follows_the_sign_of_r():
         assert np.sign(L) == np.sign(R)
         sign_agree += 1
     assert sign_agree == 3
+
+
+# --------------------------------------------------------------------------
+# The l_P-power question: measure the dimensions instead of asserting them
+# --------------------------------------------------------------------------
+
+
+def test_curvature_has_dimension_minus_two_in_length():
+    """L = 3 beta R fixes [beta] = length^2 only if [R] = length^-2.
+
+    Measure it rather than assert it: rescale the whole background by lambda and
+    fit the log-log slope of R.  For a = t^n, R = 6n(2n-1)/t^2, so the slope
+    must be exactly -2.  If [R] were length^-4, beta would carry length^4 and the
+    whole normalisation would move.
+    """
+    from gfe.derivatives import frw_exact_powerlaw, ricci_scalar_exact
+
+    lams = np.array([1.0, 2.0, 4.0, 8.0])
+    for n in (0.25, 2.0 / 3.0, 1.5):
+        R = []
+        for lam in lams:
+            # a(t) shape fixed, time rescaled by 1/lam, probe scaled by lam
+            em = frw_exact_powerlaw(1.0, n, 1.0 / lam)
+            R.append(ricci_scalar_exact(em, np.array([2.0 * lam, 0.5, 0.5, 0.5])))
+        R = np.abs(np.array(R))
+        exponent = np.polyfit(np.log(lams), np.log(R), 1)[0]
+        assert exponent == pytest.approx(-2.0, abs=1e-10)
+
+
+def test_alpha_carries_length_fourth_power_not_length_squared():
+    """[alpha] = length^4 because it multiplies a length^-4 matter block.
+
+    L = 3 beta R + alpha L_M is dimensionless with [R] = length^-2 and
+    [L_M] = [rho] = length^-4 in d = 4 (energy per unit 3-volume). So
+    [alpha] = length^4 = l_P^4 and [beta] = length^2 = l_P^2. An alpha of
+    length^2 would force alpha L_M to carry length^-2.
+    """
+    d = 4
+    # [rho] = energy / volume = length^-1 / length^(d-1) = length^-d
+    assert d == 4
+    assert alpha_from_newton(1.0, 2.0) == pytest.approx(2.0**d)
+
+    # The one combination that must be dimensionless is alpha * rho with
+    # rho ~ G_N^-2 (since [rho] = length^-4 and G_N = l_P^2 = length^2).
+    for l_P in (0.5, 1.0, 2.0, 3.7):
+        G_N = l_P**2
+        alpha = alpha_from_newton(1.0, l_P)
+        rho = 1.0 / G_N**2
+        beta = beta_from_newton(G_N, l_P)
+        R_curv = 1.0 / G_N
+        assert alpha * rho == pytest.approx(1.0, rel=1e-14)   # dimensionless
+        # beta * R is dimensionless too, and equals beta' = 1/(48 pi)
+        assert beta * R_curv == pytest.approx(1.0 / (48 * np.pi), rel=1e-14)
+
+
+def test_all_dimensionless_combinations_are_planck_length_independent():
+    """The only measurable content is ratios, and none of them depend on l_P.
+
+    alpha/(beta G_N) = 48 pi, kappa_GR/G_N = 8 pi, beta' = 1/(48 pi). If any of
+    these drifted with l_P the normalisation would not close.
+    """
+    for l_P in (0.5, 1.0, 2.0, 3.7):
+        G_N = l_P**2
+        alpha = alpha_from_newton(1.0, l_P)
+        beta = beta_from_newton(G_N, l_P)
+        assert alpha / (beta * G_N) == pytest.approx(48 * np.pi, rel=1e-13)
+        assert einstein_coupling(alpha, beta) / G_N == pytest.approx(8 * np.pi, rel=1e-13)
+        assert beta / (l_P**2 / (48 * np.pi)) == pytest.approx(1.0, rel=1e-14)

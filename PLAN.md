@@ -111,18 +111,33 @@ thermodynamics and the Einstein coupling `κ = α/β` of Eq. (66). [P2] actually
 uses Lemaître/null time `τ = r − t`, with `h′(t,r)` meaning `dh/dτ`. **No
 integration-time rescaling is needed anywhere**, and gate B must not add one.
 
-**Item 6 — no `ℓ_P`-power discrepancy in the measure; the error was in `β`.**
+**Item 6 — no `ℓ_P`-power discrepancy in the measure, but a real one in `β`.**
 [P1] Eq. (44) writes `ℓ_P^{-d}` and [P2] writes `ℓ_pl^{-4}` with
-`ℓ_pl = (ℏG/c³)^{1/2}` — Newton's `G`, and they agree at `d = 4`. The real fault
-was the `β = ℓ_P⁴/(48πG_N)` note, which has the wrong dimension. Table:
+`ℓ_pl = (ℏG/c³)^{1/2}` — Newton's `G`, and they agree at `d = 4`. Table:
 
 | object | dimension | reason |
 |---|---|---|
 | `L` | 0 | trace of logarithms |
 | `√⎯g d⁴x` | length⁴ | makes `S` dimensionless |
-| `R` | length⁻² | |
+| `R` | length⁻² | measured: exponent `−2.0000000000` |
 | **`β`** | **length²** | `L = 3βR` |
 | `α` | length⁴ | multiplies `M` (length⁻⁴) |
+
+So `β = β′ℓ_P²` with `β′ = 1/(48π)`, equivalently `β = ℓ_P⁴/(48πG_N)`.
+
+**This note has now been wrong in both directions, and the second time was the
+subtle one.** An early version had `β = ℓ_P⁴/(48πG_N)` — correct. A later audit
+recomputed `[ℓ_P²/G_N]` as **length²** when it is **dimensionless**, declared
+the `ℓ_P⁴` form wrong, and changed it to `ℓ_P²/(48πG_N)`. That returns `β′`, not
+`β`, and is right only at `ℓ_P = 1`; every gate runs in Planck units, so nothing
+caught it. Decisive source: [P6] Eq. (Geff) states
+`G_eff = ℓ_P⁴/(48πβ)`, which inverts to `β = ℓ_P⁴/(48πG_N)` with no freedom,
+and [P6]'s `A = 3β/ℓ_P⁴` only has the right dimension for that `β`.
+Restored; `alpha_prime_implied` is now `1` at *every* `ℓ_P`, not just `ℓ_P = 1`.
+
+**Also `α = α′ℓ_P^d` vs `α′ℓ_P⁴` is not a discrepancy** — at `d = 4`, the only
+case used, they are the same expression ([P1] line 556 is speaking of `d = 4`
+when it writes `ℓ_P⁴`).
 
 **Item 7 — there is no sign error.**
 [P1] Eq. (action) → (L2a) gives `L = −Tr_M ln(G̃g̃⁻¹) = −Σ ln λ′` with **no extra
@@ -134,9 +149,10 @@ explicitly disclaims that (`G̃` need only be invertible).
 *scaling*. The `L = −ln[(1−2x)²(1+x)⁴]` expression in the old note is not in the
 published [P2] and is dropped.
 
-**Also recorded:** [P6] fixes only the Planck-unit value of `β`, so the
-general-`ℓ_P` factor `ℓ_P²/G_N` is dimensional analysis plus the `β′ℓ_P²`
-convention, **not** a derivation. Flagged `[OPEN, narrow]` in `docs/formalism.md`.
+**Also recorded:** the general-`ℓ_P` form of `β` is **not** open. It is fixed by
+[P6] Eq. (Geff), and the two forms `ℓ_P²/(48π)` and `ℓ_P⁴/(48πG_N)` coincide
+because `G_N = ℓ_P²` in `c = ℏ = 1`. Formerly flagged `[OPEN, narrow]`; now
+`[CLOSED]` in `docs/formalism.md` §7 item 6.
 
 3 new tests pin the three resolutions; `beta_from_newton` and 2 older tests
 corrected.

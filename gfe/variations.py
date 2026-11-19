@@ -35,13 +35,13 @@ and the second-derivative operator (Eq. 68)
 
 Normalisation (open item 3, RESOLVED)
 -------------------------------------
-[P6] Eq. 83-86: G_eff = 1/(16 pi A) with A = 3 beta / l_P^4, and matching
-G_eff = G_N gives (in Planck units, where l_P^2 = G_N = 1)
+[P6] Eq. (Geff) gives G_eff = l_P^4/(48 pi beta); matching G_eff = G_N gives
 
-    beta = l_P^2 / (48 pi),        i.e.  beta' = 1/(48 pi)
+    beta = l_P^4 / (48 pi G_N) = beta' l_P^2,    beta' = 1/(48 pi),
 
-since [P1] writes beta = beta' l_P^2 with beta' dimensionless. See
-``beta_from_newton`` below and docs/validation.md §E.
+since [P1] line 396 writes beta = beta' l_P^2 with beta' dimensionless. The two
+forms agree because G_N = l_P^2 in c = hbar = 1. See ``beta_from_newton`` and
+docs/formalism.md §6.
 
 What is and is not implemented
 ------------------------------
@@ -84,35 +84,37 @@ def beta_from_newton(G_N: float = 1.0, l_P: float = 1.0) -> float:
 
     [P6] Eq. (Geff) writes the induced Newton constant as
 
-        G_eff = m_pl^4 / (48 pi beta),
+        G_eff = 1/(16 pi A) = l_P^4 / (48 pi beta),
 
-    and Eq. (betamatch) then fixes, in Planck units (m_pl = 1, so G_N = 1),
+    and matching G_eff = G_N fixes
 
-        beta = 1 / (48 pi).
+        beta = l_P^4 / (48 pi G_N) = beta' l_P^2,   beta' = 1/(48 pi).
 
-    Dimensional analysis fixes the rest: L = 3 beta R with [R] = length^-2, and
-    L is a trace of logarithms hence dimensionless, so [beta] = length^2. Hence
+    The two printed forms agree because G_N = l_P^2 in c = hbar = 1: [P6] Eq.
+    (betamatch) prints the Planck-unit value beta = l_P^2/(48 pi), which is the
+    same thing. Equivalently, [P6]'s vacuum-hessian coefficient
+    A = 3 beta/l_P^4 (its Eq. 41) plus G_eff = 1/(16 pi A) gives the same beta.
 
-        beta = l_P^2 / (48 pi G_N),
-
-    which reduces to 1/(48 pi) at l_P = G_N = 1. alpha, by contrast, carries
-    l_P^4, because it multiplies the dimension-length^-4 matter block M.
+    Dimension check, independent of the sources: L = 3 beta R, [R] = length^-2
+    (measured -- see tests/test_variations.py), and L is a trace of logarithms
+    hence dimensionless, so [beta] = length^2. Only l_P^4/G_N has that dimension;
+    l_P^2/G_N is dimensionless. alpha carries l_P^4 as well, multiplying a
+    dimension-length^-4 matter block M (alpha = alpha' l_P^d, d = 4).
 
     Correction of record
     --------------------
-    This function previously returned l_P^4/(48 pi G_N) and its docstring
-    asserted that this was "the same equation" as [P6]'s l_P^2/(48 pi). It is
-    not: the two differ by l_P^2. [P1] line 396 writes beta = beta' l_P^2 and
-    [P2] (commented draft) gives beta ~ 1.219e-4 l_pl^2, both of which agree
-    with l_P^2. The l_P^4 belonged to alpha.
-
-    What the sources do NOT fix is the general-l_P form: [P6] states only the
-    Planck-unit value, so the l_P^2 G_N^-1 here is dimensional analysis plus the
-    beta' l_P^2 convention, not a derivation. Treat it as such.
+    This function has now been wrong in both directions. It first returned
+    l_P^4/(48 pi G_N); that was *correct*, but a later audit recomputed the
+    dimension of l_P^2/G_N as length^2 when it is in fact dimensionless, and
+    "fixed" it to l_P^2/(48 pi G_N). That second form returns beta', not beta,
+    and is right only at l_P = 1 -- which is why no gate noticed: every gate runs
+    in Planck units. The l_P^4 form is restored and is what [P6] Eq. (Geff)
+    actually says. The l_P^2 form survives as the physical locus G_N = l_P^2,
+    where the two agree exactly.
     """
     if G_N <= 0 or l_P <= 0:
         raise ValueError("G_N and l_P must be positive")
-    return l_P**2 / (48.0 * np.pi * G_N)
+    return l_P**4 / (48.0 * np.pi * G_N)
 
 
 def alpha_from_newton(alpha_prime: float, l_P: float = 1.0, d: int = 4) -> float:
@@ -158,9 +160,10 @@ def einstein_coupling(alpha: float, beta: float) -> float:
     2 and keeping `kappa = alpha/beta` is exactly the error this function exists
     to prevent.
 
-    With `beta = l_P^2/(48 pi G_N)`, requiring `kappa_GR = 8 pi G_N` gives
-    `alpha = 48 pi G_N beta = l_P^2`, i.e. `alpha' = 1` for `alpha = alpha' l_P^4`
-    at `l_P = 1`. Three independent checks agree on `alpha' = 1`:
+    With `beta = l_P^4/(48 pi G_N)`, requiring `kappa_GR = 8 pi G_N` gives
+    `alpha = 48 pi G_N beta = l_P^4`, i.e. `alpha' = 1` for `alpha = alpha' l_P^4`.
+    The l_P powers cancel identically, so this holds at **every** l_P, not just
+    at l_P = 1. Three independent checks agree on `alpha' = 1`:
 
     * `alpha/beta = 48 pi G_N`, which is the only value reproducing every entry
       of [A5]'s `omega_k` table (measured; `8 pi G` fails on `k = 1, 2`);
@@ -703,10 +706,10 @@ def check_gr_limit(
 
     with `kappa_GR = alpha/(6 beta)` for the standard `T_mu_nu` (see
     `einstein_coupling` for where the 6 comes from), and must equal `8 pi G_N`.
-    With `beta = l_P^2/(48 pi G_N)` that requires
+    With `beta = l_P^4/(48 pi G_N)` that requires
 
-        alpha/(6 beta) = 8 pi G_N  =>  alpha = 48 pi G_N beta = l_P^2
-                                   =>  alpha' = 1   (at l_P = 1).
+        alpha/(6 beta) = 8 pi G_N  =>  alpha = 48 pi G_N beta = l_P^4
+                                   =>  alpha' = 1   (at any l_P).
 
     **That is a prediction of the theory**, and a sharp thing to check: alpha'
     is not free if the Einstein limit is to have the correct normalisation.
@@ -729,7 +732,7 @@ def check_gr_limit(
         "alpha_prime_implied": alpha_prime_needed,
         "alpha_implied": alpha_needed,
         "alpha_over_beta": alpha_needed / beta,
-        "note": "alpha' = 1 gives kappa_GR = alpha/(6 beta) = 8 pi G_N at beta = l_P^2/(48 pi G_N)",
+        "note": "alpha' = 1 gives kappa_GR = alpha/(6 beta) = 8 pi G_N at beta = l_P^4/(48 pi G_N)",
     }
 
 
@@ -1115,54 +1118,3 @@ def einstein_residual(
         raise ValueError("T supplied without kappa = alpha/beta")
 
     return LHS
-
-
-# --------------------------------------------------------------------------
-# Verification helpers
-# --------------------------------------------------------------------------
-
-
-def check_gr_limit(
-    g: np.ndarray,
-    ricci: np.ndarray,
-    ricci_scalar: float,
-    T: np.ndarray,
-    G_N: float = 1.0,
-    l_P: float = 1.0,
-) -> dict:
-    """Gate A: does the residual reduce to Einstein's equations?
-
-    At G = I (no dressing, Lambda_G = 0, no D term), the equation becomes
-
-        R_{mu nu} - (1/2) g_{mu nu} R = kappa_GR T_{mu nu}
-
-    with `kappa_GR = alpha/(6 beta)` for the standard `T_mu_nu` (see
-    `einstein_coupling` for where the 6 comes from), and must equal `8 pi G_N`.
-    With `beta = l_P^2/(48 pi G_N)` that requires
-
-        alpha/(6 beta) = 8 pi G_N  =>  alpha = 48 pi G_N beta = l_P^2
-                                   =>  alpha' = 1   (at l_P = 1).
-
-    **That is a prediction of the theory**, and a sharp thing to check: alpha'
-    is not free if the Einstein limit is to have the correct normalisation.
-
-    This previously returned `alpha' = 1/6`, from `kappa = alpha/beta`. That was
-    wrong: it omitted the factor 6, and `alpha' = 1/6` is independently falsified
-    by [A5]'s `omega_k` table, which needs `alpha/beta = 48 pi G_N` and gets only
-    `8 pi G_N` from `alpha' = 1/6` (measured; see gfe/validate/friedmann.py).
-    """
-    g = np.asarray(g, dtype=float)
-    beta = beta_from_newton(G_N, l_P)
-    kappa_needed = 8.0 * np.pi * G_N
-    alpha_needed = 6.0 * kappa_needed * beta
-    alpha_prime_needed = alpha_needed / l_P**4
-
-    return {
-        "beta": beta,
-        "kappa_needed_for_newton": kappa_needed,
-        "kappa_relation": "alpha/(6 beta)",
-        "alpha_prime_implied": alpha_prime_needed,
-        "alpha_implied": alpha_needed,
-        "alpha_over_beta": alpha_needed / beta,
-        "note": "alpha' = 1 gives kappa_GR = alpha/(6 beta) = 8 pi G_N at beta = l_P^2/(48 pi G_N)",
-    }

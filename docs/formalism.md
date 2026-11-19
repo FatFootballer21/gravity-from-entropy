@@ -400,8 +400,8 @@ $$\frac{\alpha}{\beta} = \frac{\alpha'\ell_P^4}{\beta'\ell_P^2}
 Two independent confirmations that $48\pi$ (not $8\pi$) is the number governing
 the $\omega_k$ table: (i) it is the only value that reproduces every entry of
 [A5]'s table — measured, $8\pi G$ leaves $k=1,2$ wrong for all three fluids;
-(ii) it is the same $48\pi$ as in $\beta = \ell_P^2/(48\pi G_N)$ from gate B and
-[P6] Eq. (betamatch).
+(ii) it is the same $48\pi$ as in $\beta = \ell_P^4/(48\pi G_N) = \ell_P^2/(48\pi)$ from
+[P6] Eqs. (Geff) and (betamatch), used in gate B.
 
 **The relation to $\kappa$ — RESOLVED.** The physical coupling to the *standard*
 stress-energy tensor is
@@ -419,9 +419,9 @@ $$S = \frac{1}{\ell_P^4}\int\!\sqrt{|g|}\,(3\beta R + \alpha\mathcal{L}_M)
 \;\Longrightarrow\;
 G^{\mu\nu} = -\frac{\alpha}{6\beta}T^{\mu\nu}.$$
 
-Requiring $\kappa_{\rm GR} = 8\pi G_N$ with $\beta = \ell_P^2/(48\pi G_N)$ gives
+Requiring $\kappa_{\rm GR} = 8\pi G_N$ with $\beta = \ell_P^4/(48\pi G_N)$ gives
 
-$$\alpha = 6\beta\kappa_{\rm GR} = 48\pi G_N\beta = \ell_P^2
+$$\alpha = 6\beta\kappa_{\rm GR} = 48\pi G_N\beta = \ell_P^4
 \quad\Longrightarrow\quad \alpha/\beta = 48\pi G_N.$$
 
 **Three independent statements now agree, and they agree only at $\alpha' = 1$:**
@@ -496,10 +496,26 @@ These are not resolved by [P1]-[P3]. Each will change the code.
    reproduce [A5]'s table.
    `tests/test_variations.py::test_alpha_prime_one_sixth_is_falsified_by_the_omega_table`.
 
-   **Still open (narrow):** the *power* of $\ell_P$ in $\alpha = \alpha'\ell_P^d$
-   vs $\alpha'\ell_P^4$, i.e. whether $[\alpha] = $ length$^2$ or length$^4$. The
-   numerical value $\alpha' = 1$ is fixed; its units are not. Only matters for a
-   dimensionful statement with $\ell_P \ne 1$.
+   **The $\ell_P$ power — CLOSED, it was a non-question.** Two things looked
+   like a contradiction and neither was one.
+
+   (i) $\alpha = \alpha'\ell_P^d$ ([P1] lines 219, 396) vs $\alpha'\ell_P^4$
+   ([P1] line 556). At $d = 4$ — the only $d$ used, and the one line 556 is
+   talking about ("in the main body of this paper") — these are the *same*
+   expression. There was nothing to reconcile.
+
+   (ii) The dimension of $\alpha$ is forced, not conventional:
+   $L = 3\beta R + \alpha\mathcal{L}_M$ is dimensionless, $[R] = \text{length}^{-2}$
+   (measured — $d\log R/d\log\lambda = -2.0000000000$ under a uniform rescaling),
+   and $[\mathcal{L}_M] = [\rho] = \text{length}^{-4} = \text{length}^{-d}$, so
+   $[\alpha] = \text{length}^4$ and $[\beta] = \text{length}^2$. Hence
+   $\alpha = \alpha'\ell_P^d$ with $\alpha' = 1$, and $\beta = \beta'\ell_P^2$ with
+   $\beta' = 1/(48\pi)$.
+
+   The corresponding $\beta$ error this audit did find is recorded in §7 item 6:
+   $\ell_P^2/G_N$ is *dimensionless*, so a $\beta$ written that way returns
+   $\beta'$, not $\beta$. It is invisible at $\ell_P = 1$, which is why no gate
+   caught it. Restored to $\ell_P^4/(48\pi G_N)$.
 
 1. **$M_{(2)}$ from a general $\zeta$ — PARTIALLY RESOLVED.** For a pure scalar,
    [P7] Eq. 14 states $M_{(2)} = 0$ outright, and we have verified that the
@@ -558,18 +574,38 @@ These are not resolved by [P1]-[P3]. Each will change the code.
    | $\beta$ | **length$^2$** | since $L = 3\beta R$ |
    | $\alpha$ | length$^4$ | it multiplies $M$, of dimension length$^{-4}$ |
 
-   Hence $\beta = \beta'\ell_P^2$, matching [P1] line 396 and [P2]'s commented
-   draft value $\beta \approx 1.219\times10^{-4}\,\ell_{pl}^2$. In Planck
-   units $\beta = 1/(48\pi)$, which *is* [P6] Eq. (betamatch)
-   $\beta = m_{pl}^2/(48\pi)$, consistent with [P6] Eq. (Geff)
-   $G_{\rm eff} = m_{pl}^4/(48\pi\beta)$ at $m_{pl} = G_N = 1$.
-   `gfe.variations.beta_from_newton` now returns $\ell_P^2/(48\pi G_N)$;
-   it previously returned $\ell_P^4/(48\pi G_N)$ and described the two as
-   "the same equation", which they are not.
+   Hence $\beta = \beta'\ell_P^2$ with $\beta' = 1/(48\pi)$, i.e. equivalently
+   $\beta = \ell_P^4/(48\pi G_N)$ — the two are the same because $G_N = \ell_P^2$.
+   This matches [P1] line 396, [P2]'s commented draft value
+   $\beta \approx 1.219\times10^{-4}\,\ell_{pl}^2$, and [P6] Eq. (betamatch)
+   $\beta = m_{pl}^2/(48\pi)$. It also follows directly from [P6] Eq. (Geff)
+   $G_{\rm eff} = m_{pl}^4/(48\pi\beta)$ with $G_{\rm eff} = G_N$.
 
-   `[OPEN, narrow]` [P6] fixes only the Planck-unit value, so the general-$\ell_P$
-   factor $\ell_P^2G_N^{-1}$ is dimensional analysis plus the $\beta'\ell_P^2$
-   convention, **not** a derivation. No source states it.
+   **Correction of record (this note has been wrong in both directions).**
+   An earlier version wrote $\beta = \ell_P^4/(48\pi G_N)$, which is *correct*.
+   A later audit recomputed the dimension of $\ell_P^2/G_N$ as length$^2$ when it
+   is in fact **dimensionless** ($[$length$^2]/[$length$^2] = 1$), judged
+   $\ell_P^4/G_N$ wrong, and replaced it with $\ell_P^2/(48\pi G_N)$.
+   That form returns $\beta'$, not $\beta$: it is right only at $\ell_P = 1$.
+   No gate noticed, because every gate runs in Planck units.
+
+   The decisive check is not dimensional analysis but the sources: [P6] Eq.
+   (Geff) states $G_{\rm eff} = \ell_P^4/(48\pi\beta)$, which inverts to
+   $\beta = \ell_P^4/(48\pi G_N)$ with no freedom, and [P6]'s own vacuum-Hessian
+   coefficient $A = 3\beta/\ell_P^4$ has the dimension of inverse length squared
+   only for that $\beta$. `gfe.variations.beta_from_newton` now returns
+   $\ell_P^4/(48\pi G_N)$.
+
+   With that, **every dimensionless combination is exactly $\ell_P$-independent**:
+   $\beta/G_N = \ell_P^2/(48\pi)$, $\alpha/\beta = 48\pi G_N$, and
+   $\kappa_{\rm GR} = \alpha/(6\beta) = 8\pi G_N$ hold at every $\ell_P$, not just
+   at $\ell_P = 1$. `alpha_prime_implied` is $1$ for all $\ell_P$.
+   `tests/test_variations.py::test_beta_scales_as_second_power_of_planck_length_on_the_physical_locus`.
+
+   `[CLOSED]` The general-$\ell_P$ form is not left open: it is fixed by [P6] Eq.
+   (Geff), and the only reason it ever looked ambiguous is that $G_N = \ell_P^2$
+   in $c=\hbar=1$, so the $\ell_P^2$ and $\ell_P^4$ forms coincide on the
+   physical locus and differ only off it.
 
 7. **Sign of $L$ — RESOLVED (there is no sign error).**
    [P1] defines, in order,
@@ -656,8 +692,8 @@ Eq. 82-83: $A = 3\beta/\ell_P^4$ and $G_{\text{eff}} = 1/(16\pi A) =
 $$\beta = \frac{\ell_P^4}{48\pi G_N}.$$
 
 In Planck units ($\ell_P^2 = G_N = 1$) this is $\beta = 1/(48\pi)$, which is
-what [P6] Eq. 86 prints as "$\beta = \ell_P^2/(48\pi)$" — the same equation,
-written where $\ell_P^2 = G_N = 1$.
+what [P6] Eq. 86 prints as "$\beta = \ell_P^2/(48\pi)$" — the same equation
+whenever $G_N = \ell_P^2$, which holds identically in $\hbar = c = 1$.
 
 [P8] arXiv:2609.03082 Eq. 3 independently fixes the *dimension*:
 $\beta = \beta'\ell_P^2$ with $\beta'$ dimensionless, i.e. $[\beta] =
@@ -670,11 +706,13 @@ $$\beta' = \frac{1}{48\pi}.$$
 
 $\kappa_{\rm GR} = \alpha/(6\beta)$ (see §6) and the Einstein limit needs
 $\kappa_{\rm GR} = 8\pi G_N$. With $\alpha = \alpha'\ell_P^4$ and
-$\beta = \ell_P^2/(48\pi G_N)$,
+$\beta = \ell_P^4/(48\pi G_N)$,
 
-$$8\pi G_N = \frac{\alpha'\ell_P^4}{6\,\ell_P^2/(48\pi G_N)}
+$$8\pi G_N = \frac{\alpha'\ell_P^4}{6\,\ell_P^4/(48\pi G_N)}
 = 8\pi G_N\,\alpha'
-\quad\Longrightarrow\quad \alpha' = 1.$$
+\quad\Longrightarrow\quad \alpha' = 1,$$
+
+at **every** $\ell_P$ — the powers cancel identically.
 
 So if the field equations are to reproduce Newtonian gravity with the standard
 normalisation, $\alpha' = 1$ is **forced**, not chosen.
