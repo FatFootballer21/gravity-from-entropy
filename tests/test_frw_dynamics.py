@@ -197,3 +197,124 @@ def test_frw_from_a_requires_an_unambiguous_time_symbol():
     # with an explicit symbol it is fine
     em = frw_from_a(sp.exp(t), t)
     assert em.metric([0.0, 0.0, 0.0, 0.0])[1, 1] == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# The Hamiltonian constraint = the Modified Friedmann equation
+# ---------------------------------------------------------------------------
+
+
+def test_constraint_reduces_to_minus_36_beta_H_squared():
+    """The GR limit of C = L - H L_H - Hdot L_Hdot is -36 beta H^2.
+
+    This is the sharp check on the derivation: L = 18 beta (Hdot + 2H^2) gives
+    L_H = 72 beta H and L_Hdot = 18 beta, and the Euler combination collapses to
+    -36 beta H^2 with Hdot cancelling identically. Dropping the factor 2 in
+    L_H (using 36 beta H) leaves -36 beta H^2 + 36 beta H^2 = 0 instead, i.e. it
+    would make the constraint vacuous -- so this test pins the whole derivation.
+    """
+    from gfe.frw_dynamics import friedmann_constraint
+
+    for H, H_dot in ((0.5, 0.05), (0.2, -0.1), (0.8, 0.3)):
+        target = -36.0 * H * H
+        ratios = []
+        for beta in (1e-3, 1e-4, 1e-5):
+            ratios.append(friedmann_constraint(H, H_dot, beta) / (beta * target))
+        # converges to 1 linearly in beta
+        assert ratios[-1] == pytest.approx(1.0, abs=1e-4)
+        assert abs(ratios[-1] - 1.0) < abs(ratios[0] - 1.0)
+
+
+def test_constraint_is_independent_of_Hdot_in_the_GR_limit():
+    """Hdot cancels exactly at leading order, as the Euler identity requires."""
+    from gfe.frw_dynamics import friedmann_constraint
+
+    H, beta = 0.4, 1e-6
+    vals = [friedmann_constraint(H, hd, beta) / (beta * -36.0 * H * H)
+            for hd in (-0.2, 0.0, 0.2)]
+    assert max(vals) - min(vals) < 1e-5
+
+
+def test_vacuum_constraint_forces_H_zero():
+    """No self-accelerating vacuum: C <= 0 with equality only at H = 0.
+
+    Lambda_G is O(beta H^4) while the constraint's leading term is
+    -36 beta H^2, and a quartic cannot cancel a quadratic. So the flat-FRW
+    vacuum solution is Minkowski, exactly as in GR.
+    """
+    from gfe.frw_dynamics import solve_hdot, vacuum_constraint_ceiling
+
+    assert solve_hdot(0.0, beta=1e-3) == pytest.approx(0.0)
+
+    maxC, _ = vacuum_constraint_ceiling(0.0, beta=1e-3)
+    assert maxC == pytest.approx(0.0, abs=1e-15)
+
+    for H in (0.01, 0.05, 0.2):
+        maxC, _ = vacuum_constraint_ceiling(H, beta=1e-3)
+        assert maxC < 0.0
+        assert np.isnan(solve_hdot(H, beta=1e-3))
+
+
+def test_vacuum_constraint_ceiling_is_minus_36_beta_H_squared_to_leading_order():
+    """The ceiling VALUE is -36 beta H^2; its location is displaced from Hdot = 0.
+
+    The value is the physics: it is the GR result the constraint must reproduce,
+    and it is strictly negative for H > 0, which is what forbids a vacuum
+    solution.
+    """
+    from gfe.frw_dynamics import vacuum_constraint_ceiling
+
+    for H in (0.05, 0.1, 0.2):
+        maxC, _ = vacuum_constraint_ceiling(H, beta=1e-4)
+        assert maxC / (-36.0 * 1e-4 * H * H) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_ceiling_is_displaced_from_Hdot_zero_by_the_cross_term():
+    """The argmax sits at about -3.52 H^2, not at 0.
+
+    dC/dHdot = -H L_H,Hdot - Hdot L_Hdot,Hdot, so the cross term displaces the
+    stationary point by dHdot = -H L_HHdot / L_HdotHdot. At small beta,
+    L_HHdot -> 2 beta^2 H * sum z A B = 176 beta^2 H and
+    L_HdotHdot -> beta^2 sum z B^2 = 50 beta^2, giving dHdot = -(176/50) H^2 =
+    -3.52 H^2 -- independent of beta.
+
+    Getting this wrong is easy: dropping the cross term leaves
+    dC/dHdot = -Hdot L_HdotHdot, which predicts the peak at exactly Hdot = 0.
+    The measured displacement distinguishes the two.
+
+    The -3.52 is a leading-order estimate (it comes from beta -> 0 at
+    Hdot = 0, while the true peak is displaced); measured is 0.96-0.97 of it.
+    The tolerance reflects that, and the test's job is to separate "displaced"
+    from "at zero", which is a factor of infinity apart.
+    """
+    from gfe.frw_dynamics import vacuum_constraint_ceiling
+
+    for H in (0.05, 0.1, 0.2):
+        _, argmax = vacuum_constraint_ceiling(H, beta=1e-6)
+        assert argmax / (-3.52 * H * H) == pytest.approx(1.0, abs=6e-2)
+
+
+def test_constraint_domain_excludes_the_logarithm_singularity():
+    """u_k >= 1 must raise, not return a complex or NaN value."""
+    from gfe.frw_dynamics import constraint_domain, friedmann_constraint
+
+    beta = 1e-2
+    _, upper = constraint_domain(0.1, beta)
+    assert np.isfinite(upper)
+    with pytest.raises(ValueError):
+        friedmann_constraint(0.1, upper * 1.01, beta)
+
+
+def test_effective_fluid_reproduces_GR_relations():
+    """rho = 3H^2/8piG and p = -(2Hdot+3H^2)/8piG; w = p/rho."""
+    from gfe.frw_dynamics import effective_fluid
+
+    H, H_dot, G = 0.5, -0.25, 1.0
+    f = effective_fluid(H, H_dot, G)
+    assert f["rho"] == pytest.approx(3 * H * H / (8 * np.pi * G))
+    assert f["p"] == pytest.approx(-(2 * H_dot + 3 * H * H) / (8 * np.pi * G))
+    assert f["w"] == pytest.approx(f["p"] / f["rho"])
+
+    # a de Sitter history (Hdot = 0) is w = -1
+    fd = effective_fluid(H, 0.0, G)
+    assert fd["w"] == pytest.approx(-1.0)

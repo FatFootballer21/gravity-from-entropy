@@ -373,3 +373,186 @@ def lambda_G_curvature(H: float, H_dot: float, beta: float,
 def lambda_G(H: float, H_dot: float, beta: float) -> float:
     """Alias for :func:`lambda_G_curvature`; the matter sector rides in `u`."""
     return lambda_G_curvature(H, H_dot, beta)
+
+
+# ---------------------------------------------------------------------------
+# The Hamiltonian constraint -> the Modified Friedmann equation
+# ---------------------------------------------------------------------------
+
+
+def friedmann_constraint(H: float, H_dot: float, beta: float,
+                         basis: dict | None = None) -> float:
+    """`C = L - H dL/dH - Hdot dL/dHdot`, the lapse variation of the action.
+
+    DERIVATION
+    ----------
+    Restore the lapse in the flat-FRW line element,
+
+        ds^2 = -N(t)^2 dt^2 + a(t)^2 dx^2,
+
+    so `sqrt|-g| = N a^3` and
+
+        H = adot/(N a),      Hdot = addot/(N a) - adot^2/(N a^2).
+
+    The reduced action is `S = (1/l_P^4) Int dt N a^3 L(H, Hdot)`. Time
+    reparametrisation invariance makes `N` non-dynamical, so its variation is a
+    CONSTRAINT rather than an equation of motion:
+
+        d/dN [N a^3 L] = a^3 L + a^3 N [ L_H dH/dN + L_Hdot dHdot/dN ] = 0.
+
+    With `dH/dN = -H/N` and `dHdot/dN = -Hdot/N` this collapses to
+
+        L - H L_H - Hdot L_Hdot = 0.
+
+    This is the FRW analogue of the (00) Einstein equation, and it is the
+    Modified Friedmann equation. Varying `a` instead gives the (4th-order)
+    Raychaudhuri-type equation; the two are not independent.
+
+    GR LIMIT
+    --------
+    With `L = 3 beta R = 18 beta (Hdot + 2 H^2)`, so `L_H = 72 beta H` and
+    `L_Hdot = 18 beta`:
+
+        C = 18bHdot + 36bH^2 - H(72bH) - Hdot(18b) = -36 beta H^2.
+
+    Setting `C = 0` then forces `H = 0`, i.e. the vacuum flat-FRW solution is
+    Minkowski -- correct, and a sharp check on the sign and the factor of 2 that
+    is easy to lose (`L_H = 72 beta H`, not `36 beta H`; the Euler identity
+    fails by exactly `-36 beta H^2` if the factor is dropped).
+    """
+    if basis is None:
+        basis = {"A": A_CLOSED, "B": B_CLOSED}
+    u = beta * (basis["A"] * H * H + basis["B"] * H_dot)
+    if np.any(u >= 1.0):
+        raise ValueError(
+            f"constraint is outside the domain of L: some u_k >= 1 (u = {u})"
+        )
+    one_minus = 1.0 - u
+    L = float(-np.sum(DEGENERACY * np.log(one_minus)))
+    L_H = float(np.sum(DEGENERACY * beta * 2.0 * basis["A"] * H / one_minus))
+    L_Hdot = float(np.sum(DEGENERACY * beta * basis["B"] / one_minus))
+    return L - H * L_H - H_dot * L_Hdot
+
+
+def constraint_domain(H: float, beta: float, basis: dict | None = None) -> tuple:
+    """Range of `Hdot` for which every `u_k < 1`, so `L` is defined.
+
+    `u_k = beta (A_k H^2 + B_k Hdot)` must stay below 1 for the logarithm. The
+    binding mode is the one with the largest `A_k H^2 + B_k Hdot`; since all
+    `B_k >= 0` and `A_k > 0`, the upper limit is set by `k = 0`
+    (`A = 12, B = 6`), and there is no lower limit.
+    """
+    if basis is None:
+        basis = {"A": A_CLOSED, "B": B_CLOSED}
+    # Only modes with B_k > 0 bound Hdot at all. The k = 4 mode has B = 0, so it
+    # contributes beta A_4 H^2 < 1 with NO Hdot dependence: treating it as a
+    # bound by dividing by inf yields 0 and silently collapses the domain to a
+    # single point. It is a separate admissibility condition on H, not on Hdot.
+    bounds = [(1.0 / beta - basis["A"][k] * H * H) / basis["B"][k]
+              for k in range(len(basis["B"])) if basis["B"][k] > 0.0]
+    if not bounds:
+        raise ValueError("no mode depends on H_dot; the domain is unbounded")
+    return (-np.inf, float(np.min(bounds)))
+
+
+def solve_hdot(H: float, beta: float, basis: dict | None = None) -> float:
+    """Largest `Hdot` solving `C = 0` at this `H`, or NaN if there is none.
+
+    Returns `nan` rather than raising when no root exists inside the domain,
+    because "no root" is itself the physically meaningful answer here: it means
+    the theory admits no flat-FRW history at that `H` in this sector.
+    """
+    if H == 0.0:
+        # C(0, Hdot) = L - Hdot L_Hdot, which vanishes at Hdot = 0.
+        return 0.0
+    lo, hi = constraint_domain(H, beta, basis)
+    upper = hi * (1.0 - 1e-12)
+    # The root, when one exists, sits where C crosses zero. C is smooth and
+    # monotone in Hdot over the domain, so bisect on a bracketed scan.
+    grid = np.linspace(-abs(upper), upper, 4001)
+    vals = []
+    for hd in grid:
+        try:
+            vals.append(friedmann_constraint(H, hd, beta, basis))
+        except ValueError:
+            vals.append(np.nan)
+    vals = np.array(vals)
+    finite = np.isfinite(vals)
+    if not finite.any():
+        return float("nan")
+    idx = np.where(np.diff(np.sign(vals[finite])) != 0)[0]
+    if len(idx) == 0:
+        return float("nan")
+    a = grid[finite][idx[-1]]
+    b = grid[finite][idx[-1] + 1]
+    for _ in range(200):
+        mid = 0.5 * (a + b)
+        if mid == a or mid == b:
+            break
+        if friedmann_constraint(H, a, beta, basis) * \
+                friedmann_constraint(H, mid, beta, basis) <= 0.0:
+            b = mid
+        else:
+            a = mid
+    return 0.5 * (a + b)
+
+
+def vacuum_constraint_ceiling(H: float, beta: float,
+                              basis: dict | None = None) -> tuple:
+    """`(max_Hdot C, argmax)` on the domain -- the no-vacuum-solution diagnostic.
+
+    For `H > 0` this returns a strictly negative maximum, which is why
+    `solve_hdot` returns nan: the vacuum constraint cannot be satisfied.
+
+    Physical reading: `Lambda_G` enters with the sign that would mimic a
+    cosmological constant, but on flat FRW `Lambda_G = O(beta H^4)` while the
+    constraint's leading term is `-36 beta H^2`. A quartic cannot balance a
+    quadratic, so there is no self-accelerating vacuum. Acceleration in this
+    theory therefore has to come from the matter sector, or from the full
+    field equations, not from the pure-curvature vacuum.
+    """
+    lo, hi = constraint_domain(H, beta, basis)
+    upper = hi * (1.0 - 1e-12)
+    # Coarse scan, then three rounds of local refinement. A single global grid
+    # cannot resolve the maximum: the range scales as 1/beta while the peak sits
+    # at Hdot = 0, so the grid spacing near the peak is O(1e-2) and the reported
+    # argmax is just the nearest grid point. Analitically the peak IS at
+    # Hdot = 0, since d^2C/dHdot^2 = -L_HdotHdot < 0 there.
+    grid = np.linspace(-abs(upper), upper, 20001)
+
+    def _eval(hd):
+        try:
+            return friedmann_constraint(H, hd, beta, basis)
+        except ValueError:
+            return -np.inf
+
+    vals = [_eval(hd) for hd in grid]
+    i = int(np.argmax(vals))
+    best = (vals[i], float(grid[i]))
+    step = float(grid[1] - grid[0]) if len(grid) > 1 else 1.0
+    for _ in range(3):
+        local = np.linspace(best[1] - 2.0 * step, best[1] + 2.0 * step, 401)
+        for hd in local:
+            v = _eval(hd)
+            if v > best[0]:
+                best = (v, float(hd))
+        step /= 100.0
+    return best
+
+
+def effective_fluid(H: float, H_dot: float, G: float = 1.0) -> dict:
+    """The GR-matching "deviation fluid" `(rho, p, w)`.
+
+    `rho = 3H^2/(8 pi G)` and `p = -(2 Hdot + 3 H^2)/(8 pi G)` are the total
+    density and pressure that a GR observer would infer from this expansion
+    history. In vacuum these *are* the deviation, because GR would demand `0`.
+
+    Not to be confused with `rho_Lambda = Lambda_G/kappa`, which is only the
+    `g_{mu nu} Lambda_G` term and is exactly `w = -1` by construction. The
+    interesting object is this one: it also contains the `R_G != R` and
+    `D_{mu nu}` deviations.
+    """
+    rho = 3.0 * H * H / (8.0 * np.pi * G)
+    p = -(2.0 * H_dot + 3.0 * H * H) / (8.0 * np.pi * G)
+    w = float(p / rho) if rho != 0.0 else float("nan")
+    return {"rho": rho, "p": p, "w": w}
