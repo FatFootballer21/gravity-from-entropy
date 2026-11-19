@@ -223,14 +223,22 @@ def vacuum_gfield_blocks(g_inv: np.ndarray, curvature: dict, beta: float) -> dic
     """Theta^(vac) = I - beta Rtilde gtilde^{-1}  ([P6] Eq. 33).
 
     The matter-free constraint, useful as a starting guess and for gate A.
+
+    Parity with ``gfield_constraint``: sector 2 is flattened with the
+    *covariant* form metric built from the covariant g, not from ``g_inv``.
+    Passing the contravariant one is the wrong-slot error that produced the
+    withdrawn ``Finding A.1`` -- it is a wrong normalisation in Theta_(2), and
+    the value looks plausible while every sector-2 trace is off.
     """
     from .metric import covariant_form_metric
     from .forms import flatten_2form
 
-    d = np.asarray(g_inv).shape[0]
+    g_inv = np.asarray(g_inv, dtype=float)
+    g = np.linalg.inv(g_inv)
+
     out = {}
     out[0] = np.array([[1.0 - beta * float(np.asarray(curvature[0]).reshape(()))]])
-    out[1] = np.eye(d) - beta * (np.asarray(curvature[1], dtype=float) @ np.asarray(g_inv, dtype=float))
+    out[1] = np.eye(g.shape[0]) - beta * (np.asarray(curvature[1], dtype=float) @ g_inv)
     g2 = covariant_form_metric(g)
     R2 = np.asarray(curvature[2], dtype=float)
     out[2] = flatten_2form(g2, g2 - beta * R2)
@@ -1034,87 +1042,3 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     out["commutator_G2"] = _jet_matrix_values(commut)
     return out
 
-
-def _gamma_at(em, coords) -> np.ndarray:
-    from .derivatives import christoffel_exact
-
-    return christoffel_exact(em, coords)[0]
-
-
-
-# --------------------------------------------------------------------------
-# The full equation
-# --------------------------------------------------------------------------
-
-
-def einstein_residual(
-    G_blocks: dict,
-    g: np.ndarray,
-    ricci: np.ndarray,
-    ricci_scalar: float,
-    riemann_mixed: np.ndarray,
-    Lambda_G: float,
-    D: np.ndarray | None = None,
-    T: np.ndarray | None = None,
-    kappa: float | None = None,
-) -> np.ndarray:
-    """The residual of [P1] Eq. (66):
-
-        E_{mu nu} = R_{G(mu nu)} - (1/2) g_{mu nu}(R_G - 2 Lambda_G) + D_{mu nu}
-                    - kappa T_{mu nu}
-
-    A solution has E_{mu nu} = 0 for all mu, nu.
-
-    Parameters
-    ----------
-    ricci_scalar : R = g^{mu nu} R_{mu nu}.
-
-        **Not** ``np.trace(ricci)``: on a Lorentzian metric the time component
-        enters with g^{00} = -1, so the two differ. Pass the contracted value
-        (``gfe.metric.ricci_scalar``). This argument is used for a consistency
-        assertion only; the residual is built by contracting ``ricci`` with
-        ``g^{-1}`` itself, which is the definitionally correct route for the
-        *dressed* scalar.
-
-    Lambda_G : from gfe.forms.lambda_G on the G-blocks.
-    D : the second-derivative operator; zeros if None (vacuum, G constant).
-    T : stress-energy; zeros if None.
-    kappa : alpha/beta; ignored if T is None.
-
-    Notes
-    -----
-    R_G is the *dressed* Ricci scalar, computed from the dressed Ricci tensor by
-    contracting with the metric. [P1] Eq. (63) writes
-    R_G = Tr_F(gtilde^{-1}_G Rtilde); the two agree at the level of the trace
-    when the blocks are consistent, and using the contraction makes the Bianchi
-    structure transparent.
-    """
-    g = np.asarray(g, dtype=float)
-    ricci = np.asarray(ricci, dtype=float)
-    g_inv = np.linalg.inv(g)
-
-    RG_munu = dressed_ricci_tensor(G_blocks, ricci, riemann_mixed)
-    RG = float(np.einsum("mn,mn->", g_inv, RG_munu))
-
-    # Sanity check that the caller's scalar agrees with the metric contraction
-    # of the *undressed* Ricci tensor. A mismatch almost always means someone
-    # passed np.trace(ricci) on a Lorentzian background.
-    R_check = float(np.einsum("mn,mn->", g_inv, ricci))
-    if not np.isclose(R_check, float(ricci_scalar), rtol=1e-8, atol=1e-10):
-        raise ValueError(
-            f"ricci_scalar = {float(ricci_scalar):.6g} does not match "
-            f"g^mu_nu R_mu_nu = {R_check:.6g}. On a Lorentzian metric the Ricci "
-            f"scalar is g^{{mu nu}}R_{{mu nu}}, not np.trace(R)."
-        )
-
-    LHS = RG_munu - 0.5 * g * (RG - 2.0 * Lambda_G)
-
-    if D is not None:
-        LHS = LHS + np.asarray(D, dtype=float)
-
-    if T is not None and kappa is not None:
-        LHS = LHS - kappa * np.asarray(T, dtype=float)
-    elif T is not None:
-        raise ValueError("T supplied without kappa = alpha/beta")
-
-    return LHS

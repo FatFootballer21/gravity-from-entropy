@@ -690,3 +690,25 @@ def test_all_dimensionless_combinations_are_planck_length_independent():
         assert alpha / (beta * G_N) == pytest.approx(48 * np.pi, rel=1e-13)
         assert einstein_coupling(alpha, beta) / G_N == pytest.approx(8 * np.pi, rel=1e-13)
         assert beta / (l_P**2 / (48 * np.pi)) == pytest.approx(1.0, rel=1e-14)
+
+
+def test_vacuum_gfield_blocks_reduce_to_identity_on_flat_space():
+    """Theta^vac = I - beta Rtilde gtilde^-1 must be exactly I when Rtilde = 0.
+
+    This function was exported in __all__ but referenced an undefined `g`, so it
+    had never been executed by anything -- dead code that would have raised
+    NameError on first use. Sector 2 must also be flattened with the *covariant*
+    form metric; using the contravariant one is the wrong-slot error behind the
+    withdrawn Finding A.1.
+    """
+    from gfe.variations import vacuum_gfield_blocks
+
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    g_inv = np.linalg.inv(g)
+    zero = {0: 0.0, 1: np.zeros((4, 4)), 2: np.zeros((4, 4, 4, 4))}
+    b = vacuum_gfield_blocks(g_inv, zero, beta=0.01)
+
+    assert b[0].shape == (1, 1)
+    assert b[0].ravel()[0] == pytest.approx(1.0)
+    assert np.allclose(b[1], np.eye(4))
+    assert np.allclose(b[2], np.eye(b[2].shape[0]))

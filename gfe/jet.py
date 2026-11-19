@@ -744,34 +744,6 @@ def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict
     return out
 
 
-def _jet_matrix(arr, d: int | None = None) -> Jet:
-    """Build a matrix jet from a (d,d) array of scalar jets or plain numbers.
-
-    Plain numbers are lifted to constant jets so the same call site handles a
-    trivial (zero) matter block and a genuine jet-valued one.
-    """
-    arr = np.asarray(arr, dtype=object)
-
-    if d is None:
-        probe = arr.flat[0]
-        if isinstance(probe, Jet):
-            d = probe.d
-        else:
-            # A matrix of plain numbers in d spacetime dimensions has arr.ndim
-            # == 2, NOT d. Inferring d from arr.ndim here gave d = 2 for every
-            # 4x4 array and silently truncated every derivative to two axes.
-            raise ValueError(
-                "dimension d is required when the entries are plain numbers; "
-                "arr.ndim is the rank of the array, not the spacetime dimension"
-            )
-
-    lifted = np.empty(arr.shape, dtype=object)
-    for idx in np.ndindex(arr.shape):
-        value = arr[idx]
-        lifted[idx] = value if isinstance(value, Jet) else constant(float(value), d)
-    return _jet_from_object_array(lifted)
-
-
 def _antisym_2form_jet(j: Jet) -> Jet:
     """Antisymmetrise a 4-tensor jet in both slot pairs, as _antisymmetrize_2form does.
 
