@@ -404,9 +404,21 @@ def friedmann_constraint(H: float, H_dot: float, beta: float,
 
         L - H L_H - Hdot L_Hdot = 0.
 
-    This is the FRW analogue of the (00) Einstein equation, and it is the
-    Modified Friedmann equation. Varying `a` instead gives the (4th-order)
-    Raychaudhuri-type equation; the two are not independent.
+    This is the FRW analogue of the (00) Einstein equation. Varying `a` instead
+    gives the (4th-order) Raychaudhuri-type equation; the two are not
+    independent.
+
+    VALIDITY -- read this before using it with matter. The derivation is valid
+    when everything inside `L` is a function of `H`, `Hdot` and fully dynamical
+    fields. It is NOT valid for a *fluid* treated by rescaling
+    `rho ~ (N a^3)^-(1+w)`: that ansatz makes the dust (`w = 0`) action
+    `N`-independent, so dust contributes exactly nothing, and it double-counts
+    for `w > 0`. Verified in plain GR, where the same method applied to
+    `3 beta R - rho` fails to vanish on the exact GR solution
+    (`dF/dN = -5.968e-02` where GR demands `0`, at `H = 0.5`, `w = 0`).
+    So a matter-sector Friedmann equation must come from the full field-equation
+    residual, not from this constraint. See docs/validation.md sec.E.
+    The vacuum (`rho = 0`) case is unaffected and is a valid result.
 
     GR LIMIT
     --------

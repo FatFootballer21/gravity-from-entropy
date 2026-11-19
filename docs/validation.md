@@ -423,12 +423,13 @@ test, and both now assert.)
 
 ---
 
-## E. Phase 3 rung 3: the matter sector does not reduce to GR — and why
+## E. Phase 3 rung 3: the matter sector — one item closed, one conclusion retracted
 
-**Status: stopped at a diagnosis, not papered over.** Rung 2 established the
-curvature-sector Modified Friedmann equation (see `gfe/frw_dynamics.py`). Rung 3
-asked for the matter sector. It does not close, and the way it fails is
-informative, so it is recorded here rather than fitted away.
+**Status: open. One claim withdrawn by the author, one by measurement.** Rung 2
+established the curvature-sector constraint (see `gfe/frw_dynamics.py`). Rung 3
+asked for the matter sector. A blocker was claimed and withdrawn (§E.1); a
+conclusion was drawn and then retracted once the control test was run (§E.2).
+Whether the GfE matter sector reduces to GR is **still undecided**.
 
 ### E.1 A `[OPEN]` item that was never open
 
@@ -463,71 +464,74 @@ L_M = -Tr_F(M g^-1) = -sum_k z_k M_k = w rho = p   (exactly, for every w)
 [A5]'s `M_(1)` is the standard "pressure as Lagrangian" perfect-fluid convention,
 `L_M = p`, and there is no normalisation ambiguity to resolve. The item is closed.
 
-### E.2 The reduced-action constraint does not reproduce the Friedmann equation
+### E.2 The rung-3 conclusion is RETRACTED: the test premise was invalid
 
-With that matter sector in place, `u_k = beta(A_k H^2 + B_k Hdot) - alpha M_k`
-and `alpha = 48 pi G beta`, the leading-order expansion of the rung-2 constraint
-gives
-
-```
-C = L - H L_H - Hdot L_Hdot  ~  beta[ -36 H^2 + 48 pi G (sum_k z_k M_k) ]
-                             =  beta[ -36 H^2 - 48 pi G w rho ]
-```
-
-Evaluated **on a GR power-law background** (`3H^2 = 8 pi G rho`,
-`Hdot = -(3/2)(1+w)H^2`, `rho = 3H^2/(8 pi G)`), this predicts
+A conclusion was briefly drawn that "the matter sector does not reduce to GR",
+on the basis of
 
 ```
-C / (beta H^2) = -(36 - 18 w)
+C = L - H L_H - Hdot L_Hdot  ~  beta[-36 H^2 - 48 pi G w rho]
 ```
 
-Measured at `beta = 1e-3`, `H = 0.5`:
+predicting `C/(beta H^2) = -(36 - 18 w)` on a GR power-law background, measured
+as `-36.0093`, `-29.9944`, `-17.9640` for `w = 0, 1/3, 1`. **That conclusion is
+withdrawn.** The arithmetic is correct and the discrepancy is not roundoff (the
+residual scales exactly linearly in `beta`: `9.29e-3, 9.28e-4, 9.28e-5, 9.28e-6`
+at `beta = 1e-3 ... 1e-6`), but it was answering the wrong question, because
 
-| `w` | predicted `C/(beta H^2)` | measured |
-|---|---|---|
-| 0 (dust) | −36 | −36.0093 |
-| 1/3 (radiation) | −30 | −29.9944 |
-| 1 (stiff) | −18 | −17.9640 |
+> **`C = 0` is not the Friedmann equation when a fluid is present.**
 
-The formula is confirmed and **it is not zero**: a GR power-law is not a solution
-of the constraint. Equivalently, the matter-sector constraint would reproduce GR
-only if `sum_k z_k M_k = -2 rho`, independent of `w`; [A5] gives `-w rho`. The
-ratio is `w/2`, so **no constant rescaling of `alpha` repairs it** (it would need
-`w = 2`).
+Test that in plain GR, where the answer is known. With `beta = 1/(48 pi G)`,
+`alpha = 1`, `L = 3 beta R - rho` and `rho = rho0 (N a^3)^-(1+w)`, evaluate
+`dF/dN` of `F(N) = N a^3 L` **on the exact GR solution**:
 
-### E.3 Diagnosis: matter has two distinct roles and the reduced action sees one
+| `w` | `dF/dN` | `-36 beta H^2` | `alpha w rho` | sum |
+|---|---|---|---|---|
+| 0 (dust) | −5.968310e−02 | −5.968310e−02 | 0.000000e+00 | −5.968310e−02 |
+| 1/3 | −4.973592e−02 | −5.968310e−02 | +9.947184e−03 | −4.973592e−02 |
 
-In the field equations of the formalism,
+GR requires `dF/dN = 0`. It is not zero: the method fails in **ordinary GR**,
+before any GfE structure enters.
 
-```
-R_{G(mu nu)} - (1/2) g_{mu nu} (R_G - 2 Lambda_G) + D_{mu nu} = kappa T_{mu nu}
-```
+The failure is easy to see in the dust row. `F_M = -rho0 (N a^3)^{-w}`, so at
+`w = 0` it is `-rho0`, **independent of `N`** — dust contributes *nothing* to a
+lapse constraint. Yet GR demands `3H^2 = 8 pi G rho != 0`. A fluid cannot be
+given an `N`-dependence through `rho ~ (N a^3)^-(1+w)`: that ansatz makes dust
+invisible and double-counts for `w > 0`. Getting the fluid's lapse dependence
+right needs the Schutz formalism (five fluid potentials), not a volume rescaling.
 
-`M` appears in **two** places:
+So `-(36 - 18w)` measures a property of the *ansatz*, not of GfE. There was never
+a 2-versus-`w` normalisation puzzle: the `-2 rho` that GR "needed" was the
+artifact. **Whether the GfE matter sector reduces to GR is currently undecided by
+anything in this repo.**
 
-1. **Dressing.** `G~ = I~ + alpha M~ - beta R~` feeds `R_G`, `Lambda_G` and
-   `D_{mu nu}`. This is what `-alpha M_k` inside `u_k` encodes.
-2. **Source.** `kappa T_{mu nu}` on the right-hand side. This is *not* in `u_k` at
-   all, and `T_{mu nu}` is the metric variation of `sqrt|g| L_M`, not the same
-   object as `M_k`.
+### E.3 What still stands, and what does not
 
-The minisuperspace Lagrangian `L = -sum_k z_k ln(1 - u_k)` captures role 1 only.
-Role 2 was never in it, so the `rho` that GR requires as a source is simply
-absent. This is a structural omission in the *reduction*, not an error in the
-constraint: the constraint was independently verified to equal the raw lapse
-variation `d/dN[N a^3 L]` to **3e-10**, and it reproduces the GR vacuum answer
-(`H = 0`) exactly.
+| result | status |
+|---|---|
+| `L_M = -Tr_F(M g^-1) = w rho = p`, exactly (§E.1) | **stands**, verified 1e-14 |
+| rung-1 FRW mode basis `A = [12,3,3,2,2]`, `B = [6,3,1,2,0]`, `sum z = 3R` | **stands** |
+| `C == d/dN[N a^3 L]`, agreement 3e-10 | **stands** |
+| GR limit of `C` for pure gravity: `-36 beta H^2` | **stands** |
+| rung-2 vacuum result: constraint `<= 0`, equality only at `H = 0` | **stands** |
+| "matter sector does not reduce to GR" | **RETRACTED** |
+
+The vacuum result survives because a vacuum has no fluid, so no `N`-dependence
+ansatz is being guessed: the matter fields are fully dynamical in the reduced
+action, and the constraint there genuinely is the `(00)` equation. It reproduces
+the GR answer `H = 0`, and matches the raw lapse variation to 3e-10.
 
 ### E.4 Consequence for the plan
 
-The matter-sector Friedmann equation must be built from the **full field-equation
-residual** — `gfe.variations.einstein_residual`, the direct transcription of [P1]
-Eq. (66) — and not from the reduced minisuperspace action. Budget for reading the
-`D_{mu nu}` and `R_G` matter dependence there, and validate against
-`3H^2 = 8 pi G rho` at `alpha -> 0`.
+The matter sector must be handled from the **full field-equation residual**
+(`gfe.variations.einstein_residual`, the transcription of [P1] Eq. 66), where the
+matter enters as `C_1` currents and `kappa T_{mu nu}` with no fluid ansatz to
+guess, or with a proper Schutz fluid action. The reduced minisuperspace lapse
+variation is **not** a valid route to a matter Friedmann equation and should not
+be used for one.
 
-**This is the failure mode the gates were built to catch.** A fit to
-`sum_k z_k M_k = -2 rho` (or a rescaled `alpha`) would have produced a
-"correct-looking" Friedmann equation for exactly one fluid and then been wrong for
-every other. Measuring `C/(beta H^2)` against the closed form `-(36-18w)` instead
-of against zero is what exposed it.
+This is the third item in this file where a "finding about the theory" turned out
+to be an artifact of our own method (after Finding A.1 and B.1/B.2). The pattern
+is consistent: the negative results are worth exactly as much as the positive
+controls behind them, and here the control that would have caught this — running
+the same method on plain GR — was missing until asked for.
