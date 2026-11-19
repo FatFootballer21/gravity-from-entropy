@@ -712,3 +712,57 @@ def test_vacuum_gfield_blocks_reduce_to_identity_on_flat_space():
     assert b[0].ravel()[0] == pytest.approx(1.0)
     assert np.allclose(b[1], np.eye(4))
     assert np.allclose(b[2], np.eye(b[2].shape[0]))
+
+
+# --------------------------------------------------------------------------
+# KNOWN-ANSWER BLOCKER: R_G must reduce to R when G = I
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "dressed_ricci_tensor does not satisfy R_G = R at G = I on a curved "
+        "background. Contradicts the test above, which asserts the two-form "
+        "terms are a physical Gauss-Bonnet contribution. See docs/validation.md "
+        "sec.F: one of the two is wrong and it has not been settled. Remove this "
+        "marker only after deciding which, and flip the other test with it."
+    ),
+)
+def test_dressed_ricci_reduces_to_ricci_at_identity_on_curved_background():
+    """KNOWN ANSWER: if G = I (no deformation), R_{G mu nu} must equal R_{mu nu}.
+
+    G is the G-field built from `G~ = I~ + alpha M~ - beta R~`. At
+    `alpha = beta = 0` there is no matter and no curvature dressing, so every
+    block is the identity operator and the dressed Ricci tensor is the ordinary
+    Ricci tensor. Anything else would mean the weak-coupling limit is not GR.
+
+    This is the FIRST known-answer check `dressed_ricci_tensor` has ever faced on
+    a background with `R != 0`. All prior tests use Minkowski (where both sides
+    vanish trivially) or random matrices, which is exactly why the failure was
+    invisible. Gate A does not catch it either: gate A goes through
+    `sector_traces`, never through `dressed_ricci_tensor`.
+
+    MEASURED on a = t^(2/3) at t = 2 (R_00 = 1/6, R_11 = 0.41997):
+
+        G2 scale   RG_00        RG_11       matches R?
+        0.25*I     +0.207507    0.941331    no
+        0.50*I     +0.081680    1.042714    no
+        1.00*I     -0.169974    1.245481    no
+        2.00*I     -0.673281    1.651015    no
+
+    No rescaling of the two-form block repairs it (R_11 never passes through
+    0.41997), so it is an INDEX-PLACEMENT problem in the two-form terms of
+    Eq. (67), not a normalisation slip.
+    """
+    from gfe.derivatives import frw_exact_powerlaw, ricci_exact, riemann_exact
+
+    em = frw_exact_powerlaw(1.0, 2 / 3.0, 1.0)
+    pt = np.array([2.0, 0.0, 0.0, 0.0])
+    ricci = ricci_exact(em, pt)
+    riemann = riemann_exact(em, pt)
+
+    # G = I: scalar block 1, 1-form identity, 2-form identity (flattened).
+    blocks = {0: 1.0, 1: np.eye(4), 2: np.eye(6)}
+    got = dressed_ricci_tensor(blocks, ricci, riemann)
+    assert np.allclose(got, ricci, atol=1e-10)

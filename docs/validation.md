@@ -416,7 +416,7 @@ and `alpha_prime_implied` is then exactly $1$ at every $\ell_P$.
 python3 -m pytest tests/ -q
 ```
 
-Expected: 321 passed, 0 xfailed. (B.1 and B.2 are no longer `xfail`ed — see
+Expected: 321 passed, 1 xfailed. (B.1 and B.2 are no longer `xfail`ed — see
 §Gate B; both alleged discrepancies were a prefactor transcription bug in our own
 test, and both now assert.)
 
@@ -535,3 +535,103 @@ to be an artifact of our own method (after Finding A.1 and B.1/B.2). The pattern
 is consistent: the negative results are worth exactly as much as the positive
 controls behind them, and here the control that would have caught this — running
 the same method on plain GR — was missing until asked for.
+
+
+---
+
+## F. Blocker found before building the matter sector: `R_G != R` at `G = I`
+
+**Status: OPEN. This is the current frontier, and it stops the matter sector.**
+The instruction for rung 3 was "run the method on the known-answer limits first".
+Doing that immediately exposed a defect that would otherwise have been buried
+under a matter calculation, and it is recorded here rather than worked around.
+
+### F.1 The known answer
+
+`gfe.variations.einstein_residual` implements [P1] Eq. (66) and needs
+`dressed_ricci_tensor`, [P1] Eq. (67). The weakest possible check is:
+
+> If `G = I` (no matter, no curvature dressing, `alpha = beta = 0`), then
+> `R_{G mu nu}` must equal the ordinary `R_{mu nu}`.
+
+Anything else means the theory has no GR limit at the level of the tensor
+equation.
+
+### F.2 Measured: it fails
+
+On `a = t^(2/3)` at `t = 2`, where `R_00 = 1/6 = 0.166666667` and
+`R_11 = 0.419973683`:
+
+| `G_(2)` scale | `RG_00` | `RG_11` | equals `R`? |
+|---|---|---|---|
+| `0.25 * I(6)` | +0.207506579 | 0.941330773 | no |
+| `0.50 * I(6)` | +0.081679825 | 1.042714179 | no |
+| `1.00 * I(6)` | −0.169973683 | 1.245480992 | no |
+| `2.00 * I(6)` | −0.673280700 | 1.651014617 | no |
+
+`RG_11` never passes through `0.419973683` at any scale, so **this is not a
+normalisation slip**: rescaling the two-form block cannot fix it. It is an
+index-placement problem in the two-form terms of Eq. (67).
+
+The error is about `-2 R_mu nu` in size at the correct scale, which is the
+signature one would expect if `_unflatten_2form_block` maps a *mixed* flattened
+block as though it were *covariant*, so that the two-form contractions in
+`dressed_ricci_tensor` (`"abme,eabn->mn"` and `"eabm,abne->mn"`) pair a
+`(2,2)` tensor against `riemann_exact`'s raised-first-index `R^rho_{sigma mu nu}`
+in mismatched slots.
+
+### F.3 Why nothing caught this
+
+Every existing check of `dressed_ricci_tensor` / `einstein_residual` is blind to
+it:
+
+- Gate A goes through `gfe.validate.gr_limit.sector_traces`, which reads the
+  Theta traces directly and **never calls `dressed_ricci_tensor`**.
+- `test_einstein_residual_vanishes_on_vacuum_minkowski` uses Minkowski, where
+  `R = 0` and both sides are trivially zero.
+- The remaining `einstein_residual` tests feed `np.zeros` or random matrices,
+  i.e. no consistent `R`, `R^rho_{sigma mu nu}` pair from a real metric.
+- So **`dressed_ricci_tensor` has never been validated on any curved
+  background.** Its first such test fails.
+
+### F.4 The contradiction, stated plainly
+
+`tests/test_variations.py::test_two_form_block_contributes_gauss_bonnet_not_zero`
+asserts the *opposite*, and labels it a "**Recorded physical finding**": that
+setting `G_(2) = I` "does NOT make the two-form terms of Eq. (67) vanish", and
+that they yield the Gauss-Bonnet combination, citing [P6] arXiv:2607.18518
+("the `n = 2` contribution is the Euler density plus `5 R_mu nu R^mu nu`").
+
+So exactly one of these is wrong:
+
+1. `R_G = R` at `G = I` is the correct known answer, and the two-form terms must
+   cancel in *total* at the identity (their sum, not each term), which the
+   current implementation does not achieve; **or**
+2. the two-form terms genuinely survive at `G_(2) = I`, and the known answer must
+   be restated as `R_G = R + (Euler + 5 R_mu nu R^mu nu)`-type terms, which then
+   also has to be reconciled with gate A's `L = 3 beta R` and with `R_G -> R`
+   being what makes the weak-coupling limit GR.
+
+Note that [P6]'s statement is about `Tr_F`, i.e. the *scalar* `R_G`, whereas
+F.2 measures the *tensor* `R_{G mu nu}`. The two claims are not automatically in
+conflict: a total-derivative (Euler) piece can shift `R_G` by a nonlocal amount
+while leaving the (00) equation intact. That is the most likely resolution and it
+is why this is recorded as a decision to be made, not as a bug to be patched.
+
+### F.5 Test status
+
+`test_dressed_ricci_reduces_to_ricci_at_identity_on_curved_background` is
+`xfail(strict=True)` with the measured table in its docstring. `strict=True`
+means it will FAIL LOUDLY the moment the behaviour changes, forcing whoever
+changes it to also revisit the Gauss-Bonnet test above. The two must be flipped
+together; neither may be edited alone.
+
+### F.6 Consequence
+
+The matter sector is blocked here, not on physics. The next step is to settle
+F.4 by checking [P6] Eq. (88) against the *tensor* equation: compute
+`Tr_F` of the two-form contribution at `G_(2) = I` and see whether it is
+proportional to the Euler density (in which case claim 2 holds and the known
+answer needs restating), or whether it is not (in which case the implementation
+has an index bug). This is a bounded calculation with a definite answer, and no
+matter model should be built before it is done.
