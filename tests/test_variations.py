@@ -237,24 +237,37 @@ def test_dressed_ricci_equals_ricci_when_G_is_identity():
     assert got_scalar.shape == (d, d)
 
 
-def test_two_form_block_contributes_gauss_bonnet_not_zero():
-    """**Recorded physical finding.**
+def test_two_form_terms_are_individually_nonzero_for_generic_riemann():
+    """What this measures, and what it used to claim (docs/validation.md F.4).
 
-    Setting G_(2) = I does NOT make the two-form terms of Eq. (67) vanish:
-    those terms trace the Riemann tensor and yield the Gauss-Bonnet
-    combination. In d = 4 that is a total derivative, so it does not affect
-    the equations of motion, but it is NOT locally zero.
+    MEASURED FACT: with `G_(0) = G_(1) = 0` and `G_(2) = I`, Eq. (67)'s two-form
+    terms do not vanish for a *generic, arbitrary* Riemann tensor. That part is
+    true and is all this test now asserts.
 
-    This is not a bug. [P6] arXiv:2607.18518 confirms the structure in its
-    discussion after Eq. (88): "the n = 2 contribution is the Euler density
-    plus 5 R_mu nu R^mu nu."
+    WITHDRAWN INTERPRETATION: this test previously carried a "**Recorded physical
+    finding**" label saying the two-form terms yield the Gauss-Bonnet combination
+    at `G_(2) = I`, citing [P6] arXiv:2607.18518. Re-reading the source shows the
+    citation does not support that. [P6]'s reduced action is
 
-    Consequence for gate A: the GR limit is not obtained by setting G = I
-    blindly. One must either (a) work at the level of equations of motion and
-    discard the total-derivative (Euler) piece -- legitimate only in d = 4 for
-    the pure Euler term, and the 5 R_mu nu R^mu nu piece does NOT vanish for
-    generic backgrounds -- or (b) restrict to Ricci-flat backgrounds, where [P6]
-    Eq. (87)-(90) show the protection holds up to C^3.
+        S_{<=2,curv} = 3 beta R + (5 beta^2/2) R_mu nu R^mu nu
+
+    i.e. pure Einstein-Hilbert at leading order with the Ricci-squared piece at
+    SECOND order in beta. A non-vanishing two-form contribution to `R_{G mu nu}`
+    at `G = I` would be O(beta^0), where [P6] has only `3 beta R`. And [P6]'s
+    sentence is about `Tr_F`, the scalar `R_G`, after discarding the Euler
+    density which it states does not change the local bulk equations -- not about
+    the tensor.
+
+    Worse, the measured trace of the two-form contribution is not a curvature
+    invariant at all: fitting it against the complete quadratic basis
+    `{R^2, R_mu nu R^mu nu, Kretschmann}` over 14 curved samples leaves a residual
+    of 3.19 on entries of order 1. So it is not the Euler density either.
+
+    The known answer `R_G = R` at `G = I` stands (the action `-Tr_F ln(G g^-1)`
+    vanishes there; gate A verified `L = 3 beta R` to 1e-9; [P6]'s leading term
+    is `3 beta R`). See
+    test_dressed_ricci_reduces_to_ricci_at_identity_on_curved_background, which
+    is the test that actually pins the defect.
     """
     d = 4
     rng = np.random.default_rng(5)
@@ -262,7 +275,7 @@ def test_two_form_block_contributes_gauss_bonnet_not_zero():
 
     blocks = {0: np.array([[0.0]]), 1: np.zeros((d, d)), 2: np.eye(6)}
     got = dressed_ricci_tensor(blocks, np.zeros((d, d)), R)
-    assert np.max(np.abs(got)) > 1e-2, "expected a nonzero Gauss-Bonnet contribution"
+    assert np.max(np.abs(got)) > 1e-2
 
 
 def test_two_form_block_vanishes_for_ricci_flat_weyl_null_riemann():

@@ -594,31 +594,119 @@ it:
 - So **`dressed_ricci_tensor` has never been validated on any curved
   background.** Its first such test fails.
 
-### F.4 The contradiction, stated plainly
+### F.4 [P6] re-read: the "recorded physical finding" misquotes it
 
+The test's citation was checked against the source, `/tmp/p6src/main.tex`. The
+sentence is real (line 796): *"The `n=1` logarithmic contribution is proportional
+to the Einstein tensor ... The `n=2` contribution is the Euler density plus
+`5 R_mu nu R^mu nu`."* But [P6] says something much more specific two equations
+earlier (line ~705), and it contradicts the use the test makes of it:
+
+```
+S_{<=2,curv}  =doteq  (1/m_P^4) Int sqrt(-g) [ 3 beta R + (5 beta^2 / 2) R_mu nu R^mu nu ]
+```
+
+Three things follow, and none of them supports "the two-form terms do not vanish
+at `G_(2) = I`":
+
+1. **The leading term is exactly `3 beta R`** — pure Einstein-Hilbert. So
+   `R_G -> R` as `beta -> 0` is precisely what [P6] asserts. The known answer is
+   *supported* by [P6], not contradicted by it.
+2. The `R_mu nu R^mu nu` piece carries **`beta^2`** — it is second order in the
+   coupling. A non-vanishing two-form contribution to `R_{G mu nu}` at `G = I`
+   would be `O(beta^0)`, i.e. present at the Einstein-Hilbert order, where [P6]
+   has nothing but `3 beta R`.
+3. [P6]'s statement is about `Tr_F`, the **scalar** `R_G` (an action), and it is
+   *after discarding the Euler density*, which [P6] states does not change the
+   local bulk equations. It says nothing about the **tensor** `R_{G mu nu}`.
+
+So the test's "Recorded physical finding" label is a misapplication of a correct
+quote. **[P6] does not license the reading it was cited for.**
+
+### F.4b Measured: the two-form trace is not the Euler density either
+
+Requested check performed. Fit the spacetime trace of the two-form contribution
+alone (`G_(0) = G_(1) = 0`, `G_(2) = I(6)`) against the complete basis of
+quadratic curvature invariants in `d = 4` — the only three there are — over 14
+samples (four FRW power laws, FRW linear, Schwarzschild at two radii and two
+masses):
+
+```
+fit   a R^2 + b Ric^2 + c Kretschmann      rank 3
+      a = 16.128797   b = -99.746002   c = 52.190624
+      max |residual| = 3.19        (on entries of order 1-2)
+```
+
+A residual of `3.19` is not a small mismatch: the two-form trace is **not any
+linear combination** of `R^2`, `R_mu nu R^mu nu` and `R_mu nu rho sig R^mu nu rho sig`.
+It is therefore **not the Euler density**, not `E_4 + 5 R_mu nu R^mu nu`, and in
+fact not a curvature invariant at all. (The feature computation was itself
+validated first: Schwarzschild `R_s = 1` returns `Kretschmann = 2.929687500e-03`
+at `r = 4` against the exact `12/r^6`. An earlier version of that check was wrong
+because it contracted one Riemann and four inverse metrics and never the second
+Riemann; the known answer caught it.)
+
+### F.4c The block that would satisfy the known answer is nonsense
+
+`dressed_ricci_tensor` is **linear** in `G_(2)`, so the block satisfying
+`R_G = R` can be solved for exactly (`lstsq` on the 16 x 36 linear map). On FRW
+`n = 2/3` at `t = 2`, with `G_(0) = G_(1) = 0`:
+
+```
+G_(2) = diag(-0.3311, -0.3311, -0.3311, 1.6485, 1.6485, 1.6485)
+```
+
+residual `1.8e-16`. The range can represent `R_{mu nu}` exactly (`rank = 16` of
+`min(16,36)`), but the block required to do so is **not the identity** and has no
+operator meaning: negative on the `(0,i)` bivectors, positive on the `(i,j)`
+ones. The deformation-free block must be the identity operator, `G_(2) = g_(2)`
+([P1] line 777). So the defect is structural, not a normalisation.
+
+### F.4d [P1] Eq. (67) as printed is itself index-inconsistent
+
+The source (`/tmp/p1src/Gravity_from_entropy_Q8.tex`, line 625) reads
+
+```
+R^G_{mu nu} = G_(0) R_{mu nu} + [G_(1)]_mu^{ rho} R_{rho nu}
+              - [G_(2)]_{rho1 rho2 mu eta} R_nu^{ eta rho1 rho2}
+              + 2 [G_(2)]_mu^{ eta rho1 rho2} R_{rho1 rho2 nu eta}
+```
+
+The code contracts `R^eta_{rho1 rho2 nu}` (from `riemann_exact`); the paper has
+`R_nu^{eta rho1 rho2}` with `nu` lower and first. That is a real transcription
+difference.
+
+But transcribing the printed formula verbatim does **not** fix the known answer.
+Measured on Schwarzschild `R_s = 1`, `r = 4` (where `R_{mu nu} = 0` exactly, so
+`R_G` must be 0), with the deformation-free `G_(2) = g_(2)`:
+
+```
+max|term3| = 4.2e-17   (vanishes, as it must on a Ricci-flat background)
+max|term4| = 0.4999999999999998
+max|term3 + term4| = 0.4999999999999998      <- must be 0
+```
+
+The fourth term does not vanish when it must. Note also that `[G_(2)]_mu^{eta rho1 rho2}`
+carries **three** upper and **one** lower index, which cannot be a `(2,2)` tensor
+— so the printed equation is compressed notation at best and a typo at worst.
+**It cannot be implemented by transcription. It needs to be derived.**
+
+### F.5 The contradiction, resolved
+
+The two claims are not on equal footing any more:
+
+| claim | status |
+|---|---|
+| `R_G = R` at `G = I` | **supported three ways**: the GQRE action `-Tr_F ln(G g^-1)` vanishes at `G = g`; gate A verified `L = 3 beta R` to 1e-9; [P6]'s reduced action is `3 beta R + O(beta^2)` |
+| "two-form terms are a non-vanishing Gauss-Bonnet contribution at `G_(2)=I`" | **unsupported**: misquotes [P6], and the measured trace is not even a curvature invariant |
+
+So **claim 1 stands and claim 2 was my own misreading, encoded in a test.**
 `tests/test_variations.py::test_two_form_block_contributes_gauss_bonnet_not_zero`
-asserts the *opposite*, and labels it a "**Recorded physical finding**": that
-setting `G_(2) = I` "does NOT make the two-form terms of Eq. (67) vanish", and
-that they yield the Gauss-Bonnet combination, citing [P6] arXiv:2607.18518
-("the `n = 2` contribution is the Euler density plus `5 R_mu nu R^mu nu`").
+must be rewritten: what it measures (terms 3 and 4 are individually non-zero for a
+generic Riemann) is true, but the interpretation and the citation are wrong, and
+as written the test *protects* the bug.
 
-So exactly one of these is wrong:
-
-1. `R_G = R` at `G = I` is the correct known answer, and the two-form terms must
-   cancel in *total* at the identity (their sum, not each term), which the
-   current implementation does not achieve; **or**
-2. the two-form terms genuinely survive at `G_(2) = I`, and the known answer must
-   be restated as `R_G = R + (Euler + 5 R_mu nu R^mu nu)`-type terms, which then
-   also has to be reconciled with gate A's `L = 3 beta R` and with `R_G -> R`
-   being what makes the weak-coupling limit GR.
-
-Note that [P6]'s statement is about `Tr_F`, i.e. the *scalar* `R_G`, whereas
-F.2 measures the *tensor* `R_{G mu nu}`. The two claims are not automatically in
-conflict: a total-derivative (Euler) piece can shift `R_G` by a nonlocal amount
-while leaving the (00) equation intact. That is the most likely resolution and it
-is why this is recorded as a decision to be made, not as a bug to be patched.
-
-### F.5 Test status
+### F.6 Test status
 
 `test_dressed_ricci_reduces_to_ricci_at_identity_on_curved_background` is
 `xfail(strict=True)` with the measured table in its docstring. `strict=True`
@@ -626,12 +714,14 @@ means it will FAIL LOUDLY the moment the behaviour changes, forcing whoever
 changes it to also revisit the Gauss-Bonnet test above. The two must be flipped
 together; neither may be edited alone.
 
-### F.6 Consequence
+### F.7 Consequence
 
-The matter sector is blocked here, not on physics. The next step is to settle
-F.4 by checking [P6] Eq. (88) against the *tensor* equation: compute
-`Tr_F` of the two-form contribution at `G_(2) = I` and see whether it is
-proportional to the Euler density (in which case claim 2 holds and the known
-answer needs restating), or whether it is not (in which case the implementation
-has an index bug). This is a bounded calculation with a definite answer, and no
-matter model should be built before it is done.
+The matter sector is blocked on a **derivation**, not on a further check. The
+remaining work is to derive the correct two-form contribution to `R_{G mu nu}`
+from the definition `R_G = Tr_F(g_G^{-1} R~)` rather than transcribing Eq. (67),
+and to require as its unit test that the deformation-free block `G_(2) = g_(2)`
+gives `R_G = R` exactly on FRW *and* Schwarzschild. Every candidate formula can be
+screened against that one known answer in a single line, which is what let the
+current defect be found at all.
+
+No matter model should be built before that test is green.
