@@ -1254,3 +1254,68 @@ Two facts that are now established and should not be re-litigated:
 divergence-free, the `(ij)` equation and the `(00)` constraint are not guaranteed
 consistent, so `Ḣ(H)` from `(ij)` must be checked against `(00)`, and `w_eff` must
 be reported with that caveat until `D_μν` is fully validated.
+
+### I.6 Two more defects in `D_μν`, and why patching cannot fix it
+
+**Suspect cleared: `commutator_G2`.** It is `0.0` on every background. That looked
+like a bug, so it was checked against a genuinely independent route that never
+differentiates twice — the Riemann-based commutator for a `(0,4)` tensor,
+
+    [∇_a,∇_b]T_{cdef} = −R^t_{cab}T_{tdef} − R^t_{dab}T_{ctef}
+                        − R^t_{eab}T_{cdtf} − R^t_{fab}T_{cdet}
+
+contracted as `½ g^{ρa}g^{ηb}[∇_a,∇_b]T_{ρημν}`. Result: `0.0` on FRW,
+`9.1e-22` on Schwarzschild, matching the code to `1.2e-16`. **The vanishing is a
+genuine property of `T = g₍₂₎ − βR₍₂₎` on these backgrounds, not a defect.**
+
+**Defect 1: `div2_G1` was identically equal to `box_G1`.** The paper's
+`−∇^ρ∇_ν[𝒢₍₁₎]_(ρμ)` has **one free derivative index** (`ν`). The code contracted
+*both* derivative indices through `g^{ρσ}` and symmetrised the tensor slots, which
+is exactly `½(□[G₁] + □[G₁]ᵀ)`; and `□[G₁]` is already symmetric. Measured
+difference `0.000e+00` on FRW and Schwarzschild. So Eq. (68)'s terms 2 and 3
+collapsed to `−□ + ½□ = −½□` — a factor error by construction.
+
+The paper fixes the right reading. `[𝒢₍₁₎]` is defined **mixed**
+(`[𝒢₍₁₎]_μ^ν`, source line 509) and appears in `D` with two lower indices, so
+`[G₁]_{ρμ} = g_{ρτ}[G₁]^τ_μ` and
+
+    g^{ρa}∇_a∇_ν(g_{ρτ}[G₁]^τ_μ) = ∇_a∇_ν[G₁]^a_μ
+
+— the metric factor **cancels**, so this term carries **no** weight. Implementing
+that gives FRW power law `3.889e-3` (better than `4.217e-3`), FRW linear
+`3.532e-4` (worse than `2.946e-4`), Schwarzschild unchanged.
+
+**Defect 2: `box_g_times_G0` is not in the paper.** The paper's first group is
+`(∇^ρ∇_ρ g_μν − ∇_μ∇_ν)𝒢₀`. Since `□g_μν = 0` identically for the Levi-Civita
+connection, that group is just `−∇_μ∇_ν𝒢₀` — which `hess_G0` already supplies.
+The code instead added `g_μν□𝒢₀`: the box of the **wrong field**, a term the paper
+does not contain. Measured on FRW: magnitude `4.20e-3`, own divergence `3.33e-3`.
+On Schwarzschild: `9.6e-21`, irrelevant.
+
+**But removing it made FRW worse** (`3.889e-3 → 7.223e-3`), and the `div2_G1` fix
+improved FRW power law while worsening FRW linear. That combination is the
+signature of **compensating errors**: the spurious `g_μν□𝒢₀` term was partially
+cancelling the `div2_G1` collapse. Each defect masks the other, so no piecewise
+patch can be validated by the divergence test.
+
+**Consequence — the transcription route is exhausted.** `D_μν` must be
+**re-derived from the action** rather than assembled term by term from Eq. (68).
+All three defects were of the same shape as the earlier ones: a slot treated as
+though it carried no metric structure. A re-derivation at the level of
+`S = ∫√−g L` would produce the index structure once, correctly.
+
+### I.7 A known-answer test for `∇·D` that now exists
+
+Section I.3 established that the `R_G`/`Λ_G` bracket is self-consistently
+divergence-free to `1e-9` (four orders below `∇·D` on Schwarzschild). That is not
+only a clearance — it is a **target**. Since the total must vanish,
+
+    ∇^μD_μν = −( ∇^μR_Gμν − ½∂_νR_G + ∂_νΛ_G )
+
+and the right-hand side is now known reliably at every point of any background.
+So `D_μν` — the least-validated piece in the codebase, with no closed-form known
+answer — **does** have a known-answer test after all: its divergence must match a
+number we can compute independently. Measured on FRW power law at β=1e-2 the
+mismatch is `4.217e-3`, which is the residual itself. Any re-derived `D_μν` can be
+accepted or rejected on that single number, on both a time-dependent and a static
+background.
