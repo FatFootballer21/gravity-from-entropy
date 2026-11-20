@@ -72,6 +72,8 @@ __all__ = [
     "matter_equation_splitting",
     "scalar_stress_energy",
     "scalar_euler_lagrange",
+    "scalar_derivatives",
+    "scalar_matter_jets",
 ]
 
 
@@ -339,6 +341,136 @@ def scalar_euler_lagrange(em, coords, phi_of, m_sq: float = 0.0):
         )
     )
     return box, 2.0 * float(m_sq) * float(phi_of(coords))
+
+
+def scalar_derivatives(phi_expr, coords, symbols):
+    """Exact `phi`, `phi,mu`, `phi,mu nu`, `phi,mu nu sigma` at `coords`.
+
+    Differentiates `phi_expr` symbolically and substitutes numerically, so there
+    is no step size and no truncation error. The third derivative is needed
+    because `M_(1) = d_mu phi d_nu phi` must itself be differentiated twice for
+    `D_mu_nu`, and its second derivative contains `phi,mu nu sigma`.
+
+    Parameters
+    ----------
+    phi_expr : sympy expression in `symbols`.
+    coords : (d,) point.
+    symbols : list of sympy symbols, one per coordinate.
+
+    Returns
+    -------
+    (phi, dphi, ddphi, dddphi) with shapes (), (d,), (d,d), (d,d,d).
+    """
+    import sympy as sp
+
+    coords = np.asarray(coords, dtype=float)
+    d = len(symbols)
+    subs = {s: float(v) for s, v in zip(symbols, coords)}
+    phi = float(phi_expr.subs(subs))
+
+    dphi = np.zeros(d, dtype=float)
+    ddphi = np.zeros((d, d), dtype=float)
+    dddphi = np.zeros((d, d, d), dtype=float)
+    for i in range(d):
+        dphi[i] = float(sp.diff(phi_expr, symbols[i]).subs(subs))
+        for j in range(d):
+            ddphi[i, j] = float(sp.diff(phi_expr, symbols[i], symbols[j]).subs(subs))
+            for k in range(d):
+                dddphi[i, j, k] = float(
+                    sp.diff(phi_expr, symbols[i], symbols[j], symbols[k]).subs(subs)
+                )
+    return phi, dphi, ddphi, dddphi
+
+
+def scalar_matter_jets(dphi, ddphi, dddphi, phi: float = 0.0, U=None) -> dict:
+    """The matter blocks `M_(n)` as exact Taylor jets, for `theta_jets`.
+
+    `theta_jets` needs first and second coordinate derivatives of every block, so
+    the two-form/source machinery can see how the matter varies. For the pure
+    massless scalar (`M_(2) = 0`):
+
+        M_(0) = U |phi|^2
+        [M_(1)]_{mu nu} = phi,mu phi,nu
+        M_(2) = 0
+
+    Differentiating `M_(1)` twice needs `phi` through third order:
+
+        d_sig M_(1)_{mu nu}        = phi,mu sig phi,nu + phi,mu phi,nu sig
+        d_sig d_tau M_(1)_{mu nu}  = phi,mu sig tau phi,nu + phi,mu sig phi,nu tau
+                                     + phi,mu tau phi,nu sig + phi,mu phi,nu sig tau
+
+    Parameters
+    ----------
+    dphi : (d,)
+    ddphi : (d, d)
+    dddphi : (d, d, d)
+    phi : value; used only through `U`.
+    U : optional `(value, dU, ddU)` for the 0-form block `U |phi|^2`. Defaults to
+        `(0, 0, 0)`, which is the massless minimally coupled case and makes
+        `M_(0) = 0` identically. Pass `U` only when a potential or a non-minimal
+        `xi R` coupling is wanted; that case also needs `dU` and `ddU`, because
+        `R` depends on the coordinates.
+
+    Returns
+    -------
+    dict with keys 0, 1, 2 -> `gfe.jet.Jet`, matching what `theta_jets` expects:
+    a scalar jet, a (d,d) matrix jet, and a (d,d,d,d) tensor jet.
+
+    Notes
+    -----
+    `M_(1)` is the COVARIANT (0,2) block: `theta_jets` forms
+    `matter_jets[1] @ g^{-1}` to get the mixed operator, and
+    `gfe.matter.matter_blocks` returns `outer(conj(d phi), d phi)`, which is the
+    same (0,2) object for real `phi`. The values therefore agree exactly with
+    `matter_blocks` at `M_(0) = 0` (tests/test_matter.py).
+    """
+    from .jet import Jet
+
+    dphi = np.asarray(dphi, dtype=float)
+    ddphi = np.asarray(ddphi, dtype=float)
+    dddphi = np.asarray(dddphi, dtype=float)
+    d = dphi.shape[0]
+    if ddphi.shape != (d, d):
+        raise ValueError(f"ddphi shape {ddphi.shape} != ({d},{d})")
+    if dddphi.shape != (d, d, d):
+        raise ValueError(f"dddphi shape {dddphi.shape} != ({d},{d},{d})")
+
+    # -- block 0: U |phi|^2 -------------------------------------------------
+    if U is None:
+        M0 = Jet(np.zeros(()), np.zeros((d,)), np.zeros((d, d)))
+    else:
+        U0, dU, ddU = U
+        dU = np.asarray(dU, dtype=float)
+        ddU = np.asarray(ddU, dtype=float)
+        val = U0 * phi**2
+        grad = dU * phi**2 + 2.0 * U0 * phi * dphi
+        hess = (
+            ddU * phi**2
+            + np.einsum("s,t->st", dU, 2.0 * phi * dphi)
+            + np.einsum("s,t->st", 2.0 * phi * dphi, dU)
+            + 2.0 * U0 * (np.einsum("s,t->st", dphi, dphi) + phi * ddphi)
+        )
+        M0 = Jet(val, grad, hess)
+
+    # -- block 1: phi,mu phi,nu --------------------------------------------
+    val1 = np.einsum("m,n->mn", dphi, dphi)
+    grad1 = (
+        np.einsum("sm,n->smn", ddphi, dphi)
+        + np.einsum("m,sn->smn", dphi, ddphi)
+    )
+    hess1 = (
+        np.einsum("stm,n->stmn", dddphi, dphi)
+        + np.einsum("sm,tn->stmn", ddphi, ddphi)
+        + np.einsum("tm,sn->stmn", ddphi, ddphi)
+        + np.einsum("m,stn->stmn", dphi, dddphi)
+    )
+    M1 = Jet(val1, grad1, hess1)
+
+    # -- block 2: zero for a pure scalar (form degree) ----------------------
+    zero4 = np.zeros((d, d, d, d))
+    M2 = Jet(zero4, np.zeros((d,) + zero4.shape), np.zeros((d, d) + zero4.shape))
+
+    return {0: M0, 1: M1, 2: M2}
 
 
 def _raise_1form(J: np.ndarray, g_inv: np.ndarray) -> np.ndarray:

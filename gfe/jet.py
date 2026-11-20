@@ -695,6 +695,27 @@ def _jet_matrix(arr, d: int | None = None) -> Jet:
     return _jet_from_object_array(lifted)
 
 
+def covariant_riemann_jet(curv: dict):
+    """`R_{mu nu rho sigma}` (all lower) as a jet, from `curv["riemann_jet"]`.
+
+    `curvature_jet` stores `R^rho_{sigma mu nu}` -- FIRST index raised, matching
+    `gfe.derivatives.riemann_exact`. The sector-2 blocks pair with the COVARIANT
+    2-form metric `g_(2)`, so the raised object cannot be used there directly:
+    doing so mixes a (1,3) object into a (0,4) slot.
+
+    The check that distinguishes the two slots is the sector-2 trace identity of
+    gate A, measured on FRW and Schwarzschild:
+
+        Tr[ R_(2) g_(2)^{-1} ] = R          all-lower  -> ratio 1.000000000
+                                            raised     -> 1.793700526 R
+        Ricc-flat Schwarzschild             all-lower  -> exactly 0
+                                            raised     -> -0.0215 (must be 0)
+
+    so the all-lower tensor is the correct slot. See docs/validation.md G.7.
+    """
+    return einsum_deriv("rl,lsmn->rsmn", curv["g"], curv["riemann_jet"])
+
+
 def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict:
     """Theta_(n) as matrix jets, with exact first and second derivatives.
 
@@ -732,7 +753,7 @@ def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict
     Th1 = (eye - beta * (ricci_tensor_jet(curv) @ gij)) + alpha * (
         matter_jets[1] @ gij
     )
-    Th2_cov = g2j - beta * curv["riemann_jet"]
+    Th2_cov = g2j - beta * covariant_riemann_jet(curv)
     if matter_jets.get(2) is not None:
         Th2_cov = Th2_cov + alpha * matter_jets[2]
 

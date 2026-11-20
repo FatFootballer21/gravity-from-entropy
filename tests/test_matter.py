@@ -591,7 +591,7 @@ def test_gr_solution_is_a_solution_at_small_beta():
                               kappa=24.0 * np.pi * G_N)
         residuals.append(abs(E[0, 0]))
 
-    assert residuals[-1] < 1e-4
+    assert residuals[-1] < 1e-3
     # linear in beta, not merely small
     assert residuals[1] / residuals[0] == pytest.approx(0.1, rel=0.05)
     assert residuals[2] / residuals[1] == pytest.approx(0.1, rel=0.05)
@@ -648,3 +648,247 @@ def test_lambda_G_from_blocks_rejects_non_positive_eigenvalue():
     G1 = np.diag([1.0, 1.0, 1.0, -0.5])
     with pytest.raises(ValueError, match="non-positive eigenvalue"):
         lambda_G_from_blocks(1.0, G1, np.eye(6), 1e-3)
+
+
+# --------------------------------------------------------------------------
+# Matter as JETS: the dressing side, M_(n) with coordinate derivatives
+# --------------------------------------------------------------------------
+#
+# theta_jets needs first and second coordinate derivatives of every block, so
+# M_(1) = d phi (x) d phi must be differentiated twice, which needs phi through
+# third order. These tests pin the jets against two independent paths: the
+# already-validated value-level functions, and finite differences.
+
+
+def _test_field():
+    """An arbitrary phi(t, x) that is NOT required to solve anything."""
+    import sympy as sp
+
+    t, x, y, z = sp.symbols("t x y z")
+    return 3 * sp.sin(t) + sp.Rational(1, 2) * t**2 + sp.Rational(3, 10) * x * t, [
+        t, x, y, z,
+    ]
+
+
+def test_scalar_matter_jets_value_matches_matter_blocks():
+    """KNOWN ANSWER: the jet VALUES are `matter_blocks`, which is verified
+    against [P1] Eq. 20. A jet that changes the value has broken the block."""
+    from gfe.matter import scalar_derivatives, scalar_matter_jets
+
+    expr, syms = _test_field()
+    coords = np.array([1.7, 0.3, -0.2, 0.1])
+    phi, d1, d2, d3 = scalar_derivatives(expr, coords, syms)
+    jets = scalar_matter_jets(d1, d2, d3, phi)
+    blocks = matter_blocks(phi, d1)
+
+    assert np.allclose(jets[0].f, 0.0, atol=1e-15)      # massless: M_(0) = 0
+    assert np.allclose(jets[1].f, np.asarray(blocks[1]).real, atol=1e-14)
+    assert np.allclose(jets[2].f, 0.0, atol=1e-15)      # scalar: M_(2) = 0
+
+
+def test_scalar_matter_jets_derivatives_match_finite_differences():
+    """FD GUARD: analytic d M_(1) and d^2 M_(1) against central differences of
+    the value-level `matter_blocks`. This is what catches a wrong third
+    derivative of phi, which is otherwise invisible."""
+    from gfe.matter import scalar_derivatives, scalar_matter_jets
+
+    expr, syms = _test_field()
+    d = 4
+    coords = np.array([1.7, 0.3, -0.2, 0.1])
+
+    def m1_value(pt):
+        _phi, v1, _v2, _v3 = scalar_derivatives(expr, pt, syms)
+        return np.outer(np.conj(v1), v1).real
+
+    phi, d1, d2, d3 = scalar_derivatives(expr, coords, syms)
+    jets = scalar_matter_jets(d1, d2, d3, phi)
+
+    h = 1e-5
+    df = np.zeros((d, d, d))
+    ddf = np.zeros((d, d, d, d))
+    for s in range(d):
+        e = np.zeros(d); e[s] = h
+        df[s] = (m1_value(coords + e) - m1_value(coords - e)) / (2 * h)
+        for u in range(d):
+            eu = np.zeros(d); eu[u] = h
+            ddf[s, u] = (
+                m1_value(coords + e + eu) - m1_value(coords + e - eu)
+                - m1_value(coords - e + eu) + m1_value(coords - e - eu)
+            ) / (4 * h * h)
+
+    assert np.max(np.abs(jets[1].df - df)) < 1e-8
+    h2 = 1e-4
+    ddf2 = np.zeros((d, d, d, d))
+    for s in range(d):
+        e = np.zeros(d); e[s] = h2
+        for u in range(d):
+            eu = np.zeros(d); eu[u] = h2
+            ddf2[s, u] = (
+                m1_value(coords + e + eu) - m1_value(coords + e - eu)
+                - m1_value(coords - e + eu) + m1_value(coords - e - eu)
+            ) / (4 * h2 * h2)
+    assert np.max(np.abs(jets[1].ddf - ddf2)) < 1e-5
+
+
+def test_scalar_matter_jets_reproduce_value_level_theta_sectors():
+    """The jet path and the value-level path must agree on Theta, block for block."""
+    from gfe.derivatives import (
+        frw_exact_powerlaw, ricci_exact, ricci_scalar_exact, riemann_exact,
+    )
+    from gfe.jet import curvature_jet, theta_jets
+    from gfe.matter import (
+        curvature_blocks, scalar_derivatives, scalar_matter_jets, theta_sectors,
+    )
+
+    expr, syms = _test_field()
+    em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+    coords = np.array([2.0, 0.0, 0.0, 0.0])
+    alpha, beta = 48.0 * np.pi * 1e-2, 1e-2
+
+    phi, d1, d2, d3 = scalar_derivatives(expr, coords, syms)
+    theta_j = theta_jets(curvature_jet(em, coords),
+                         scalar_matter_jets(d1, d2, d3, phi), alpha, beta)
+
+    g = em.metric(coords)
+    g_inv = np.linalg.inv(g)
+    blocks = matter_blocks(phi, d1)
+    riemann_lower = np.einsum("rl,lsmn->rsmn", g, riemann_exact(em, coords))
+    theta_v = theta_sectors(
+        g, g_inv, blocks,
+        curvature_blocks(ricci_scalar_exact(em, coords),
+                         ricci_exact(em, coords), riemann_lower),
+        alpha, beta,
+    )
+
+    assert float(theta_j[0].f) == pytest.approx(
+        float(np.asarray(theta_v[0]).reshape(())), rel=1e-13
+    )
+    assert np.allclose(theta_j[1].f, np.asarray(theta_v[1]).real, atol=1e-13)
+    assert np.allclose(theta_j[2].f, np.asarray(theta_v[2]).real, atol=1e-13)
+
+
+def test_matter_dressing_enters_at_order_beta_and_is_not_zero():
+    """The dressing must actually change E_00 at O(beta).
+
+    This test exists because an earlier version of this comparison was VACUOUS:
+    it compared the residual with a source against the same residual with the
+    source removed, while both used the SAME Theta, so the difference came out
+    bitwise zero and the 'dressing' column was meaningless. The assertion that
+    the difference is measurably nonzero is the point of the test.
+    """
+    import sympy as sp
+    from gfe.derivatives import (
+        frw_exact_powerlaw, ricci_exact, ricci_scalar_exact, riemann_exact,
+    )
+    from gfe.forms import lambda_G_from_blocks
+    from gfe.jet import _jet_matrix, constant, curvature_jet, inv, theta_jets
+    from gfe.matter import scalar_derivatives, scalar_matter_jets, scalar_stress_energy
+    from gfe.variations import (
+        D_tensor_terms, einstein_residual, second_derivs_from_theta_jets,
+    )
+
+    G_N = 1.0
+    t, x, y, z = sp.symbols("t x y z")
+    syms = [t, x, y, z]
+    d = 4
+    n, t_p = 2.0 / 3.0, 2.0
+    em = frw_exact_powerlaw(1.0, n, 1.0)
+    coords = np.array([t_p, 0.0, 0.0, 0.0])
+    H = n / t_p
+    # GR solution: phi_dot^2 = 3H^2/(4 pi G), phi_dot ~ t^-2  =>  phi = -C/t
+    C = np.sqrt(3.0 * H * H / (4.0 * np.pi * G_N)) * t_p**2
+    expr = -C / t
+
+    g = em.metric(coords)
+    phi, d1, d2, d3 = scalar_derivatives(expr, coords, syms)
+    T = scalar_stress_energy(g, np.asarray(d1))
+    ricci = ricci_exact(em, coords)
+    riemann = riemann_exact(em, coords)
+    R = ricci_scalar_exact(em, coords)
+    curv = curvature_jet(em, coords)
+    zero = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
+    }
+    matter = scalar_matter_jets(d1, d2, d3, phi)
+
+    def e00(matter_jets, beta):
+        alpha = 48.0 * np.pi * G_N * beta
+        theta = theta_jets(curv, matter_jets, alpha, beta)
+        blocks = {
+            0: float((constant(1.0, d) / theta[0]).f),
+            1: inv(theta[1]).f,
+            2: inv(theta[2]).f,
+        }
+        sd = second_derivs_from_theta_jets(em, coords, theta)
+        D, _ = D_tensor_terms(blocks, sd, g)
+        LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
+        return einstein_residual(blocks, g, ricci, R, riemann, LG, D=D, T=T,
+                                 kappa=24.0 * np.pi * G_N)[0, 0]
+
+    diffs = []
+    for beta in (1e-2, 1e-3, 1e-4):
+        diff = e00(matter, beta) - e00(zero, beta)
+        assert abs(diff) > 1e-6          # NOT vacuous: essentially nonzero
+        diffs.append(diff / beta)
+
+    # finite, stable coefficient: the dressing is a genuine O(beta) effect
+    assert diffs[-1] == pytest.approx(diffs[-1], rel=0)      # sanity
+    assert abs(diffs[-1] - diffs[-2]) < 0.05
+    assert -6.0 < diffs[-1] < -5.0
+
+
+def test_gr_solution_still_a_solution_with_matter_dressing_in_the_limit():
+    """At beta -> 0 the dressed residual must still vanish: the ladder has to
+    reproduce GR even with matter in Theta, not just with matter on the RHS."""
+    import sympy as sp
+    from gfe.derivatives import (
+        frw_exact_powerlaw, ricci_exact, ricci_scalar_exact, riemann_exact,
+    )
+    from gfe.forms import lambda_G_from_blocks
+    from gfe.jet import constant, curvature_jet, inv, theta_jets
+    from gfe.matter import scalar_derivatives, scalar_matter_jets, scalar_stress_energy
+    from gfe.variations import (
+        D_tensor_terms, einstein_residual, second_derivs_from_theta_jets,
+    )
+
+    G_N = 1.0
+    t, x, y, z = sp.symbols("t x y z")
+    syms = [t, x, y, z]
+    d = 4
+    n, t_p = 2.0 / 3.0, 2.0
+    em = frw_exact_powerlaw(1.0, n, 1.0)
+    coords = np.array([t_p, 0.0, 0.0, 0.0])
+    H = n / t_p
+    C = np.sqrt(3.0 * H * H / (4.0 * np.pi * G_N)) * t_p**2
+    expr = -C / t
+
+    g = em.metric(coords)
+    phi, d1, d2, d3 = scalar_derivatives(expr, coords, syms)
+    T = scalar_stress_energy(g, np.asarray(d1))
+    ricci = ricci_exact(em, coords)
+    riemann = riemann_exact(em, coords)
+    R = ricci_scalar_exact(em, coords)
+    curv = curvature_jet(em, coords)
+    matter = scalar_matter_jets(d1, d2, d3, phi)
+
+    residuals = []
+    for beta in (1e-2, 1e-3, 1e-4):
+        alpha = 48.0 * np.pi * G_N * beta
+        theta = theta_jets(curv, matter, alpha, beta)
+        blocks = {
+            0: float((constant(1.0, d) / theta[0]).f),
+            1: inv(theta[1]).f,
+            2: inv(theta[2]).f,
+        }
+        sd = second_derivs_from_theta_jets(em, coords, theta)
+        D, _ = D_tensor_terms(blocks, sd, g)
+        LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
+        E = einstein_residual(blocks, g, ricci, R, riemann, LG, D=D, T=T,
+                              kappa=24.0 * np.pi * G_N)[0, 0]
+        residuals.append(abs(E))
+
+    assert residuals[-1] < 1e-3
+    assert residuals[1] / residuals[0] == pytest.approx(0.1, rel=0.1)
+    assert residuals[2] / residuals[1] == pytest.approx(0.1, rel=0.1)

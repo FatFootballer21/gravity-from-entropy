@@ -866,3 +866,89 @@ The source is validated at `beta -> 0`. Not yet done:
    beta and `D_tensor_terms` sees its derivatives;
 2. the off-shell `(ij)` equation, and the on-shell `Hdot(H)` solve;
 3. `w_eff` and `w_Lambda` from `rho_Lambda = Lambda_G/kappa`, `-rho_Lambda_dot = 3H(rho_Lambda + p_Lambda)`.
+
+### G.7 Item 1 done: matter as jets, and a fifth self-inflicted bug found on the way
+
+`gfe.matter.scalar_matter_jets(dphi, ddphi, dddphi, phi, U=None)` builds the
+`M_(n)` as order-2 Taylor jets. `M_(1) = d_mu phi d_nu phi` must be
+differentiated twice for `D_mu_nu`, so phi is needed **through third order**:
+
+    d_s M_(1)_{mu nu}      = phi,mu s phi,nu + phi,mu phi,nu s
+    d_s d_t M_(1)_{mu nu}  = phi,mu s t phi,nu + phi,mu s phi,nu t
+                             + phi,mu t phi,nu s + phi,mu phi,nu s t
+
+`scalar_derivatives(phi_expr, coords, symbols)` supplies those exactly from a
+sympy expression, so there is no step size and no truncation.
+
+Validation, all against independent paths:
+
+| check | result |
+|---|---|
+| jet VALUES vs `matter_blocks` (verified against [P1] Eq. 20) | 0.0 |
+| `dM_(1)`, `d^2 M_(1)` vs central differences of `matter_blocks` | 3.9e-11, 1.7e-7 |
+| `theta_jets` vs value-level `theta_sectors`, all 3 sectors | 0.0 |
+| `d Theta` vs FD of the value-level `Theta` | 1.75e-12 |
+
+### G.8 A REAL bug in `theta_jets` sector 2, found because the jet path disagreed with the value path
+
+Comparing `theta_jets` against the value-level `theta_sectors` initially failed in
+sector 2 by `1.4e-3`. Sector 2 has `M_(2) = 0` for a scalar, so the matter jets
+could not be responsible: the disagreement had to be in the curvature block.
+
+`curvature_jet` stores `R^rho_{sigma mu nu}` with the **first index raised**,
+matching `riemann_exact`. `theta_jets` used it *directly* in
+
+    Th2_cov = g2 - beta * curv["riemann_jet"]
+
+but `g2` is the **covariant** 2-form metric, so a (1,3) object was being added
+into a (0,4) slot. The fix is `covariant_riemann_jet(curv)`, which lowers the
+first index: `R_{mu nu rho sigma} = g_{mu lam} R^lam_{sigma rho sigma}`.
+
+The slot is decided by gate A's sector-2 trace identity, and the two candidates
+are separated by a wide margin:
+
+| background | `Tr[R_(2) g_(2)^{-1}]`, all-lower | same, raised |
+|---|---|---|
+| FRW `n = 2/3` | `R` (ratio **1.000000000**) | `1.793700526 R` |
+| Schwarzschild (Ricci-flat) | **exactly 0** | `-0.0215` (must be 0) |
+
+Schwarzschild is the sharp column: the answer is zero, so a nonzero value is
+wrong by inspection.
+
+**The test was protecting the bug.** `tests/test_jet.py::_theta_reference` built
+its reference from `riemann_exact(em, pt)` -- also the raised tensor -- so both
+sides shared the error and agreed to 1e-12. This is the same failure mode as §F.5:
+a comparison is only as strong as the independence of its two sides.
+
+Consequences, measured on the GR solution (`a = t^(2/3)`, `phi = -C/t`):
+
+| beta | `E_00` w/ matter dressing | `E_00/beta` | `Lambda_G/beta` |
+|---|---|---|---|
+| 1e-2 | -4.814505e-02 | -4.814505 | 3.964990 |
+| 1e-3 | -4.648968e-03 | -4.648968 | 3.787403 |
+| 1e-4 | -4.633126e-04 | -4.633126 | 3.770400 |
+
+The vacuum `E_00/(9H^2)` coefficient changes from **0.631** to **1.104**:
+
+    beta = 1e-3:  1.001104097
+    beta = 1e-4:  1.000110406
+    beta = 1e-5:  1.000011041
+
+So `E_00/(9H^2) = 1 + 1.104 beta + O(beta^2)`. The GR limit itself is unaffected
+(the sector-2 block is the identity at `beta = 0`), but **every finite-beta
+number measured before this fix was contaminated at O(beta)**. The dressing
+contrast `(with matter) - (without matter)` is unchanged at `-5.74 beta`, because
+both sides carry the same sector-2 block.
+
+Every finite-beta number reported in §E, §F and §G before this commit should be
+re-derived before being quoted.
+
+### G.9 The tally
+
+Five times now a "finding about the theory" has been an artifact of our own
+method: A.1, B.1/B.2, the two-form "Gauss-Bonnet" reading, `R_G = R` at identity,
+and this raised-Riemann slot. In four of the five the missing control was running
+the method against an answer already known. The fifth (this one) was found by
+comparing two implementations that were supposed to agree -- which only works if
+they are genuinely independent, and here they were not until the reference was
+fixed too.

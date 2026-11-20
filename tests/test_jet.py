@@ -440,10 +440,15 @@ def _theta_reference(em, pt, alpha, beta, k):
 
     g = em.metric(pt)
     g_inv = np.linalg.inv(g)
+    # The sector-2 block pairs with the COVARIANT 2-form metric, so the
+    # all-lower Riemann R_{mu nu rho sigma} is the correct slot. Passing
+    # riemann_exact straight in (first index RAISED) put a (1,3) object into a
+    # (0,4) slot; that was a real bug and this reference encoded it, so the
+    # comparison below was self-consistent and could not catch it.
     curv = {
         0: ricci_scalar_exact(em, pt),
         1: ricci_exact(em, pt),
-        2: riemann_exact(em, pt),
+        2: np.einsum("rl,lsmn->rsmn", g, riemann_exact(em, pt)),
     }
     mb = matter_blocks(0.0, np.zeros(4), m_sq=0.0, ricci_scalar=curv[0])
     return theta_sectors(g, g_inv, mb, curv, alpha, beta)[k]
@@ -547,3 +552,60 @@ def test_theta_two_derivative_respects_a_position_dependent_form_metric():
         - _theta_reference(em, p1 - e, alpha, beta, 2)
     ) / (2 * h)
     assert np.max(np.abs(J[2].df[1] - num)) < 1e-7
+
+
+def test_covariant_riemann_jet_is_the_all_lower_tensor_whose_trace_is_R():
+    """KNOWN ANSWER that pins the sector-2 slot: Tr[R_(2) g_(2)^{-1}] = R.
+
+    This is gate A's sector-2 identity. `curvature_jet` stores
+    `R^rho_{sigma mu nu}` with the FIRST index raised, and the sector-2 block
+    pairs with the COVARIANT 2-form metric, so the raised object must NOT be
+    used directly.
+
+    The two candidate slots are separated by a large, unambiguous margin:
+
+        background            all-lower        raised
+        FRW, n=2/3            R (ratio 1.000)  1.7937 R
+        Schwarzschild (flat)  exactly 0        -0.0215 (must be 0)
+
+    The Schwarzschild column is the sharp one: the answer is zero, so any
+    nonzero value is wrong by inspection.
+    """
+    from gfe.derivatives import (
+        frw_exact_powerlaw, ricci_scalar_exact, riemann_exact, schwarzschild_exact,
+    )
+    from gfe.forms import bivector_basis
+    from gfe.jet import covariant_riemann_jet, curvature_jet
+    from gfe.metric import covariant_form_metric
+
+    def flat(g2_cov, R4):
+        basis = bivector_basis(4)
+        return np.array([[2.0 * R4[mu, nu, r, s] for (r, s) in basis]
+                         for (mu, nu) in basis], dtype=float)
+
+    for em, pt in [
+        (frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0), np.array([2.0, 0.0, 0.0, 0.0])),
+        (schwarzschild_exact(1.0), np.array([0.0, 4.0, 1.1, 0.3])),
+    ]:
+        g = em.metric(pt)
+        curv = curvature_jet(em, pt)
+        g2_cov = covariant_form_metric(g)
+        g2_inv = np.linalg.inv(flat(g2_cov, g2_cov))
+
+        R_all_lower = covariant_riemann_jet(curv).f
+        # it really is the all-lower tensor, identical to g . riemann_exact
+        assert np.allclose(
+            R_all_lower, np.einsum("rl,lsmn->rsmn", g, riemann_exact(em, pt)),
+            atol=1e-14,
+        )
+        # and it is a proper 2-form-valued 2-form: antisymmetric in BOTH pairs
+        assert np.allclose(R_all_lower, -R_all_lower.transpose(1, 0, 2, 3), atol=1e-14)
+        assert np.allclose(R_all_lower, -R_all_lower.transpose(0, 1, 3, 2), atol=1e-14)
+
+        tr_lower = float(np.trace(flat(g2_cov, R_all_lower) @ g2_inv))
+        tr_raised = float(np.trace(flat(g2_cov, curv["riemann_jet"].f) @ g2_inv))
+        R = ricci_scalar_exact(em, pt)
+
+        assert tr_lower == pytest.approx(R, abs=1e-12)
+        # the raised slot is not the trace identity, and must not be used
+        assert abs(tr_raised - R) > 1e-3 if abs(R) < 1e-12 else abs(tr_raised - R) > 1e-2
