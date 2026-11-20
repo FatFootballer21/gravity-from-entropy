@@ -97,8 +97,12 @@ def main():
     coeffs = [(r - 1.0) / b for b, r in rows[-3:]]
     c_vac = float(np.mean(coeffs))
     print(f"   c = {c_vac:.6f}   (spread {max(coeffs) - min(coeffs):.2e} over the last 3 rows)")
-    print(f"   was 0.630959 before the sector-2 fix; ratio changed by "
-          f"{(c_vac - 0.630959) / 0.630959 * 100:+.1f}%")
+    # History of this coefficient, each value measured on the code as it stood:
+    #   0.630959  sector-2 block used the RAISED Riemann tensor (wrong slot)
+    #   1.104     sector-2 slot fixed
+    #   1.071002  missing d(Gamma) in the second covariant derivative fixed (H.1)
+    #   0.733260  Eq. (68) term5/term6 missing their second metric factor (I.4)
+    print(f"   previous values: 0.630959 -> 1.104 -> 1.071002 -> {c_vac:.6f}")
 
     # ------------------------------------------------------------------
     section("2. Massless scalar on a GR solution: a = t^(2/3), phi = -C/t")

@@ -1127,33 +1127,52 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     term5 = np.zeros((d, d), dtype=object)
     term6 = np.zeros((d, d), dtype=object)
     commut = np.zeros((d, d), dtype=object)
-    for rho in range(d):
-        for sig in range(d):
-            c2 = cov2[(rho, sig)]
-            for mu in range(d):
-                for nu in range(d):
-                    for e in range(d):
-                        w = float(g_inv_jet.f[sig, e])
-                        term5[mu, nu] = _add_scaled(
-                            term5[mu, nu], _entry4(c2, mu, rho, nu, e), w
-                        )
-                        term6[mu, nu] = _add_scaled(
-                            term6[mu, nu], _entry4(c2, rho, mu, e, nu), w
-                        )
-                    for t in range(d):
-                        for u in range(d):
-                            w = (
-                                0.5
-                                * float(g_inv_jet.f[rho, t])
-                                * float(g_inv_jet.f[sig, u])
-                            )
-                            diff = _entry4(c2, t, rho, mu, u) - _entry4(
-                                cov2[(sig, rho)], u, sig, mu, t
-                            )
-                            commut[mu, nu] = _add_scaled(commut[mu, nu], diff, w)
+    # Both terms carry TWO RAISED derivative indices, so both need a metric
+    # factor:
+    #
+    #   term5_{mu nu} = g^{eta a} g^{rho b} (nabla_a nabla_b T)_{mu rho nu eta}
+    #   term6_{mu nu} = g^{rho a} g^{eta b} (nabla_a nabla_b T)_{eta mu rho nu}
+    #
+    # The previous version supplied only ONE factor (`g^{sig e}`) and identified
+    # the other derivative index with its own slot, which is wrong even on flat
+    # space, where g^{00} = -1. Caught by an independent finite-difference
+    # evaluation of the same contraction: 1.167e-3 versus 2.800e-3 on FRW and
+    # 5.96e-5 versus 1.303e-3 on Schwarzschild, with the SAME cov2 input, so the
+    # discrepancy was in the contraction and not in the derivative.
+    # See docs/validation.md I.4.
+    C = np.empty((d, d) + (d, d, d, d))
+    for a in range(d):
+        for b in range(d):
+            C[a, b] = cov2[(b, a)].f          # (nabla_a nabla_b T)_{abce}
+    g_inv_vals = np.asarray(g_inv_jet.f, dtype=float)
+    # term5: C[a, b, mu, rho, nu, eta] contracted with g^{eta a} g^{rho b}
+    term5 = np.einsum("ea,rb,abmrne->mn", g_inv_vals, g_inv_vals, C)
+    # term6: C[a, b, eta, mu, rho, nu] contracted with g^{rho a} g^{eta b}
+    term6 = np.einsum("ra,eb,abemrn->mn", g_inv_vals, g_inv_vals, C)
 
-    out["term5"] = _jet_matrix_values(term5)
-    out["term6"] = _jet_matrix_values(term6)
-    out["commutator_G2"] = _jet_matrix_values(commut)
+    #   commutator_{mu nu} = (1/2) g^{rho a} g^{eta b}
+    #       ( (nabla_a nabla_b T)_{rho eta mu nu} - (nabla_b nabla_a T)_{rho eta mu nu} )
+    #
+    # i.e. half the antisymmetrised second covariant derivative. NOTE: this is
+    # identically ZERO on every background measured so far (FRW and
+    # Schwarzschild, to 0.0). That is suspicious enough to flag: either the
+    # background symmetry makes it vanish, or the index structure here is wrong
+    # in a way that cancels. It is left as measured rather than "fixed" without
+    # evidence, and it is recorded as an open question in docs/validation.md I.5.
+    Crefresh = np.empty((d, d) + (d, d, d, d))
+    for a in range(d):
+        for b in range(d):
+            Crefresh[a, b] = cov2[(b, a)].f
+    Canti = Crefresh - np.swapaxes(np.transpose(Crefresh, (1, 0, 2, 3, 4, 5)), 2, 2)
+    # build the antisymmetrised block explicitly, index order (a, b, rho, eta, mu, nu)
+    Canti = np.empty((d, d, d, d, d, d))
+    for a in range(d):
+        for b in range(d):
+            Canti[a, b] = cov2[(b, a)].f - cov2[(a, b)].f
+    commut = 0.5 * np.einsum("ra,eb,abremn->mn", g_inv_vals, g_inv_vals, Canti)
+
+    out["term5"] = term5
+    out["term6"] = term6
+    out["commutator_G2"] = commut
     return out
 

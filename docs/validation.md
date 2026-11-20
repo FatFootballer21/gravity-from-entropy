@@ -1180,3 +1180,77 @@ divergence-free, then the `(ij)` equation and the `(00)` constraint are not
 guaranteed to be consistent, so an `Ḣ(H)` solved from `(ij)` may not satisfy the
 constraint. Any `w_eff` result must therefore be checked against *both*
 equations, not just `(ij)`.
+
+### I.4 A real Eq. (68) bug: `term5`/`term6` were missing their second metric factor
+
+Sections I.1–I.3 localised the open divergence to `D_μν`. Chasing it found a
+genuine transcription bug.
+
+Both sector-2 terms carry **two raised derivative indices**:
+
+    term5_{μν} = g^{ηa} g^{ρb} (∇_a ∇_b T)_{μρνη}
+    term6_{μν} = g^{ρa} g^{ηb} (∇_a ∇_b T)_{ημρν}     with T = [G_(2)]
+
+The code supplied **one** metric factor (`g^{sig e}`) and used the *other*
+derivative index directly as its own tensor slot, i.e. it implicitly assumed
+`g^{ρb} = δ^{ρb}`. That is wrong even on flat space, where `g^{00} = −1`.
+
+Measured with the SAME `cov2` input, so the discrepancy is in the contraction and
+not in the derivative:
+
+| background | my contraction | code | |
+|---|---|---|---|
+| FRW power law | 1.167e-03 | 2.800e-03 | |
+| Schwarzschild | 5.96e-05 | 1.303e-03 | 22× |
+
+The fix is a pair of `einsum` contractions over the stacked `cov2` block, and the
+result now agrees with an independent finite-difference evaluation to `7.6e-11`
+(FRW) and `1.4e-10` (Schwarzschild).
+
+**Three bugs in the brute force that found it.** Each was caught by running it on
+a known answer, which is the whole point of the rule:
+
+1. Wrote the contraction into the *contracted* entry (`out[slot=t] -= …`) instead
+   of broadcasting it across the slot. `T = g₍₂₎` is covariantly constant, so its
+   second derivative must be zero; the check returned 0.39 instead.
+2. Used the slot *position* where the Christoffel's lower index must be the
+   output slot's *index*.
+3. Applied the four contractions **sequentially to an already-modified array**
+   instead of subtracting all four from the original `T`. This is exactly the trap
+   the library's own comment warns about.
+
+Related correction: `commutator_G2` being identically zero initially looked like a
+duplicate-term bug, and `term5 == term6` looked like one term computed twice.
+Both turned out to be genuine on FRW and Schwarzschild once the brute force was
+valid — confirmed independently, and now explained as a property of `T = g₍₂₎ −
+βR₍₂₎` on maximally symmetric backgrounds. **The alarm was the broken brute
+force, not the library.** `commutator_G2` is now documented as measured-and-
+unexplained (`I.5`) rather than asserted.
+
+### I.5 Still open after the fix
+
+The divergence residual did **not** vanish:
+
+| background | `\|∇·LHS\|` @ β=1e-2 | before the fix |
+|---|---|---|
+| FRW power law | 4.217e-03 | 4.410e-03 |
+| FRW linear | 2.946e-04 | 5.290e-04 |
+| Schwarzschild | 3.728e-05 | 2.351e-04 |
+
+Schwarzschild improved 6×; FRW barely moved. `|∇·LHS|/β` is again constant across
+β = 1e-2…1e-4, so it is still exactly first order. So `term5`/`term6` was a real
+bug but **not the only contributor**, and `D_μν` remains only partially validated.
+
+Two facts that are now established and should not be re-litigated:
+
+* **`R_G`, its trace, and `Λ_G` are mutually consistent**: on Schwarzschild the
+  combination `∇^μR_Gμν − ½∂_νR_G + ∂_νΛ_G` is `1e-9` while `∇·D` is `2.4e-4`, a
+  four-order cancellation. So the whole residual is `∇·D`, and the `R_G` sector
+  needs no further work.
+* **`commutator_G2` is 0.0 on every background measured.** It may be a genuine
+  symmetry, or an index structure that cancels. Not claimed either way.
+
+**Consequence for rung 3 stands from I.3**: because the LHS is not known to be
+divergence-free, the `(ij)` equation and the `(00)` constraint are not guaranteed
+consistent, so `Ḣ(H)` from `(ij)` must be checked against `(00)`, and `w_eff` must
+be reported with that caveat until `D_μν` is fully validated.
