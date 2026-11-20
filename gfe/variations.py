@@ -874,6 +874,30 @@ def _entry3(j, a, b, c):
     return Jet(j.f[a, b, c], j.df[:, a, b, c], j.ddf[:, :, a, b, c])
 
 
+def _connection_slice(gamma: Jet, direction: int) -> Jet:
+    """`Gamma^t_{direction x}` as a constant jet of shape (t, x).
+
+    The connection's OWN derivatives are required, not optional. `Gamma`
+    appears explicitly inside `nabla_direction T = d_direction T - Gamma T`, so
+    `d_sigma(nabla_direction T)` contains `(d_sigma Gamma) T`. Dropping them
+    (building the connection as a constant jet) makes the second covariant
+    derivative wrong by an O(1) amount wherever the connection varies, which on
+    FRW is every time derivative. See
+    docs/validation.md H.1 for the finite-difference measurement that caught it.
+    """
+    from .jet import Jet
+
+    d = gamma.shape[0]
+    gv = np.ascontiguousarray(gamma.f[:, direction, :])
+    if gamma.df is None:
+        gdf = np.zeros((d,) + gv.shape)
+        gddf = np.zeros((d, d) + gv.shape)
+    else:
+        gdf = np.ascontiguousarray(gamma.df[:, :, direction, :])
+        gddf = np.ascontiguousarray(gamma.ddf[:, :, :, direction, :])
+    return Jet(gv, gdf, gddf)
+
+
 def _cov_deriv_mixed_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
     """(nabla_direction A) for a (1,1) matrix jet: one upper, one lower index.
 
@@ -884,20 +908,23 @@ def _cov_deriv_mixed_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
     covariant. Lowering the index first and then differentiating is not
     equivalent: g_{nu rho} varies, so the extra term is real, and for a constant
     Theta_(1) it produces a nonzero derivative where the answer must be zero.
+
+    Vectorised over the whole (d,d) block rather than entry by entry. The
+    entry-wise version called `Jet._align` once per operation, and at 20 calls
+    with d^4 entries each that dominated the runtime of the entire pipeline
+    (`Jet.ex` was 1.15M calls). The result is identical; see
+    tests/test_variations.py::test_vectorised_covariant_derivative_matches_entrywise.
     """
+    from .jet import Jet, einsum_deriv
+
     d = j.d
-    # Build the object array entry by entry. np.asarray on a nested list of
-    # size-d arrays tries to broadcast them into an extra axis, which silently
-    # turns a (d,d) grid into a (d,d,d) one and makes the shape collapse later.
-    out = np.empty((d, d), dtype=object)
-    for mu in range(d):
-        for nu in range(d):
-            acc = _entry(j, mu, nu).df[direction]
-            for t in range(d):
-                acc = acc + _entry3(gamma, mu, direction, t) * _entry(j, t, nu)
-                acc = acc - _entry3(gamma, t, direction, nu) * _entry(j, mu, t)
-            out[mu, nu] = acc
-    return _matrix_jet_from_jets(out)
+    DT = Jet(
+        np.ascontiguousarray(j.df[direction]),
+        np.ascontiguousarray(j.ddf[:, direction]),
+        np.zeros((d, d) + j.shape),
+    )
+    g = _connection_slice(gamma, direction)
+    return DT + einsum_deriv("ut,tv->uv", g, j) - einsum_deriv("tv,ut->uv", g, j)
 
 
 def _cov_deriv_matrix_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
@@ -926,23 +953,37 @@ def _cov_deriv_matrix_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
 
 
 def _cov_deriv_4tensor_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
-    """(nabla_d T) for a 4-tensor jet with all indices lower."""
+    """(nabla_d T) for a 4-tensor jet with all indices lower, VECTORISED.
+
+    (nabla_d T)_{a b c e} = d_d T_{a b c e}
+        - Gamma^t_{d a} T_{t b c e} - Gamma^t_{d b} T_{a t c e}
+        - Gamma^t_{d c} T_{a b t e} - Gamma^t_{d e} T_{a b c t}
+
+    This was the single hottest routine in the codebase: entry-wise, it made
+    d^4 scalar-jet products per call and was called 20 times, costing ~10 s per
+    call to `second_derivs_from_theta_jets`. Each Jet operation re-ran
+    `_align`/`broadcast_to`, so the cost was pure interpreter overhead on tiny
+    arrays. Doing the same algebra as four `einsum_deriv` contractions removes
+    it entirely.
+
+    The four contractions carry DIFFERENT index pairs, which is the classic way
+    this derivative goes subtly wrong; each is spelled out rather than looped.
+    """
+    from .jet import Jet, einsum_deriv
+
     d = j.d
-    out = np.empty((d, d, d, d), dtype=object)
-    for a in range(d):
-        for b in range(d):
-            for c in range(d):
-                for e in range(d):
-                    acc = _entry4(j, a, b, c, e).df[direction]
-                    for t in range(d):
-                        acc = acc - (
-                            _entry3(gamma, t, direction, a) * _entry4(j, t, b, c, e)
-                            + _entry3(gamma, t, direction, b) * _entry4(j, a, t, c, e)
-                            + _entry3(gamma, t, direction, c) * _entry4(j, a, b, t, e)
-                            + _entry3(gamma, t, direction, e) * _entry4(j, a, b, c, t)
-                        )
-                    out[a, b, c, e] = acc
-    return _ja(out)
+    DT = Jet(
+        np.ascontiguousarray(j.df[direction]),
+        np.ascontiguousarray(j.ddf[:, direction]),
+        np.zeros((d, d) + j.shape),
+    )
+    g = _connection_slice(gamma, direction)
+    return DT - (
+        einsum_deriv("ta,tbce->abce", g, j)
+        + einsum_deriv("tb,atce->abce", g, j)
+        + einsum_deriv("tc,abte->abce", g, j)
+        + einsum_deriv("te,abct->abce", g, j)
+    )
 
 
 def _raise_last(jet4: Jet, g_inv_jet: Jet) -> Jet:
@@ -1000,12 +1041,19 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
 
     g_jet = curv["g"]
     g_inv_jet = curv["g_inv"]
-    gam_plain, _ = christoffel_exact(em, coords)
-    # Gamma as a scalar jet, so that products with it are differentiated
-    # correctly. Its own derivatives are not needed: it always multiplies a
-    # quantity whose derivative is already taken.
+    gam_plain, dgam_plain = christoffel_exact(em, coords)
+    # Gamma as a jet carrying its OWN first derivatives. Those are required:
+    # Gamma appears explicitly in `nabla_d T = d_d T - Gamma T`, so
+    # `d_sigma(nabla_d T)` contains `(d_sigma Gamma) T`. Building the connection
+    # as a constant jet drops that term and makes the second covariant
+    # derivative wrong by O(1) wherever the connection varies -- on FRW that is
+    # every time derivative. Measured against finite differences of the
+    # value-level first covariant derivative: 2.112 without, 1.6e-11 with.
+    # See docs/validation.md H.1.
     gamma_jets = [
-        [[Jet(float(gam_plain[l, m, n]), np.zeros(d), np.zeros((d, d)))
+        [[Jet(float(gam_plain[l, m, n]),
+             np.ascontiguousarray(dgam_plain[:, l, m, n]),
+             np.zeros((d, d)))
           for n in range(d)] for m in range(d)] for l in range(d)
     ]
     gamma = _jet_from_object_array(np.asarray(gamma_jets, dtype=object))

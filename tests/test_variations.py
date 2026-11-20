@@ -569,16 +569,19 @@ def test_constant_g_field_has_zero_second_derivatives(make, point):
     assert abs(out["divdiv_G1"]) < 1e-12
 
 
-def test_sector_two_second_derivative_is_not_trivially_zero():
-    """Theta_(2) is g_(2), which VARIES with position, so term5 must not vanish.
+def test_sector_two_second_derivative_of_the_form_metric_is_exactly_zero():
+    """KNOWN ANSWER: `Theta_(2) = g_(2)`  =>  every second covariant derivative is 0.
 
-    Pinned because the opposite is a tempting wrong fix: making term5 zero would
-    also make the constant-G-field test above pass. g_(2) depends on g, and g is
-    not constant on a curved background.
+    `g_(2)_{mu nu rho sig} = (1/2)(g_{mu rho}g_{nu sig} - g_{mu sig}g_{nu rho})`
+    is built out of the metric, and `nabla g = 0`, so `nabla g_(2) = 0`
+    identically. Hence term5, term6 and the commutator all vanish EXACTLY.
 
-    The metric here is the COVARIANT one: that is what pairs with a covariant
-    Theta_(2). Building it from g^{-1} instead was the bug behind the withdrawn
-    finding A.1.
+    This test used to assert the opposite (`term5 > 1e-3`, "g_(2) varies with
+    position so term5 must not vanish"). That reasoning confuses varying
+    *component values* with a nonzero *covariant* derivative. The old code
+    produced the nonzero because it built the connection as a constant jet and so
+    dropped the `(d Gamma)` term in `d(nabla T)`, which is a bug
+    (docs/validation.md H.1). It is a case where a test was protecting a defect.
     """
     from gfe.metric import covariant_form_metric
 
@@ -590,7 +593,82 @@ def test_sector_two_second_derivative_is_not_trivially_zero():
     assert np.max(np.abs(theta["2_cov"].f - g2)) < 1e-14
 
     out = second_derivs_from_theta_jets(em, pt, theta)
-    assert np.max(np.abs(out["term5"])) > 1e-3
+    assert np.max(np.abs(out["term5"])) < 1e-12
+    assert np.max(np.abs(out["term6"])) < 1e-12
+    assert np.max(np.abs(out["commutator_G2"])) < 1e-12
+
+
+def test_sector_two_second_derivative_is_nonzero_for_a_non_metric_block():
+    """Companion: the machinery is NOT trivially zero.
+
+    With `Theta_(2) = g_(2) - beta R_(2)` the block is no longer covariantly
+    constant, so term5 must be measurably nonzero. Without this, the exact-zero
+    test above could pass on code that returns zeros unconditionally.
+    """
+    em = schwarzschild_exact(1.0)
+    pt = np.array([0.0, 4.0, 1.1, 0.3])
+    d = 4
+    beta = 1e-2
+
+    from gfe.jet import covariant_form_metric_jet, covariant_riemann_jet, curvature_jet
+    from gfe.jet import Jet, _jet_matrix, constant, theta_jets
+
+    curv = curvature_jet(em, pt)
+    zero_matter = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
+    }
+    theta = theta_jets(curv, zero_matter, 0.0, beta)
+    assert np.max(np.abs(theta["2_cov"].f - covariant_form_metric_jet(curv["g"]).f)) > 1e-3
+
+    out = second_derivs_from_theta_jets(em, pt, theta)
+    assert np.max(np.abs(out["term5"])) > 1e-12
+
+
+def test_second_covariant_derivative_matches_finite_differences():
+    """The arbiter for the (d Gamma) term in the second covariant derivative.
+
+    `nabla_sigma nabla_d T` contains `(d_sigma Gamma) T`, because Gamma appears
+    explicitly inside `nabla_d T = d_d T - Gamma T`. Building the connection as a
+    constant jet drops it and is wrong by O(1) wherever the connection varies.
+
+    Measured against finite differences of the value-level first covariant
+    derivative, with `T = g_(2) - beta R_(2)` on FRW:
+
+        connection built as a constant jet ......... 2.112   (wrong)
+        connection carrying dGamma ................ 1.6e-11 (right)
+
+    FRW is the right background for this: it is homogeneous, so every spatial
+    derivative vanishes identically and a spatially-only comparison would be
+    vacuous. The time direction is the one that tests anything.
+    """
+    from gfe.derivatives import christoffel_exact, frw_exact_powerlaw
+    from gfe.jet import (
+        Jet, covariant_form_metric_jet, covariant_riemann_jet, curvature_jet,
+    )
+    from gfe.variations import _cov_deriv_4tensor_jet
+
+    em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+    d, beta = 4, 1e-2
+    pt = np.array([2.0, 0.0, 0.0, 0.0])
+
+    def first_covariant_derivative(point, direction):
+        curv = curvature_jet(em, point)
+        th2 = covariant_form_metric_jet(curv["g"]) - beta * covariant_riemann_jet(curv)
+        gam, dgam = christoffel_exact(em, point)
+        gamma = Jet(gam, dgam, np.zeros((d, d, d, d, d)))
+        return _cov_deriv_4tensor_jet(th2, gamma, direction)
+
+    direction = 0
+    h = 1e-5
+    e = np.zeros(d); e[0] = h
+    fd = (
+        first_covariant_derivative(pt + e, direction).f
+        - first_covariant_derivative(pt - e, direction).f
+    ) / (2.0 * h)
+    jet = first_covariant_derivative(pt, direction).df[0]
+    assert np.max(np.abs(jet - fd)) < 1e-8
 
 
 # --------------------------------------------------------------------------

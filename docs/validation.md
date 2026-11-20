@@ -952,3 +952,124 @@ the method against an answer already known. The fifth (this one) was found by
 comparing two implementations that were supposed to agree -- which only works if
 they are genuinely independent, and here they were not until the reference was
 fixed too.
+
+## H. Re-derivation, and a sixth self-inflicted bug (a missing `∂Γ`)
+
+### H.1 The bug
+
+`second_derivs_from_theta_jets` builds the connection as a jet and takes
+covariant derivatives with it. It built that jet with **zero derivatives**:
+
+    Jet(gamma_value, zeros, zeros)
+
+with the comment *"its own derivatives are not needed: it always multiplies a
+quantity whose derivative is already taken."* That is false. `Γ` appears
+explicitly inside
+
+    nabla_d T = d_d T - Gamma T
+
+so
+
+    d_sigma(nabla_d T) = d_sigma d_d T - (d_sigma Gamma) T - Gamma d_sigma T
+
+The `(∂_σΓ)T` term is not optional. Dropping it makes the **second** covariant
+derivative wrong by O(1) wherever the connection varies — on FRW, in every time
+direction.
+
+How it was caught, by trying to make the pipeline faster (H.2). The vectorised
+helper disagreed with the entry-wise one at the `.df` level, and the arbiter was
+finite differences of the *value-level* first covariant derivative:
+
+| connection | `max|∇₀∇₀T − FD|` |
+|---|---|
+| constant jet (old and new) | **2.112** |
+| carrying `∂Γ` | **1.6e-11** |
+
+Stable at `2.112` for `h = 1e-3, 1e-4, 1e-5`, so it was not finite-difference
+error. Carrying `dgamma_plain` from `christoffel_exact` fixes it.
+
+Two things made this invisible for so long:
+
+1. **FRW is homogeneous**, so every spatial derivative vanishes identically.
+   A comparison along a spatial direction returns exactly `0.0` for both the
+   right and wrong implementations — vacuous. Only the time direction tests
+   anything.
+2. **`test_sector_two_second_derivative_is_not_trivially_zero` asserted the
+   bug.** It required `term5 > 1e-3` on the grounds that "`g_(2)` varies with
+   position". But `∇g = 0` implies `∇g_(2) = 0`, so for `Θ_(2) = g_(2)` every
+   second covariant derivative is **exactly zero**. The old code's nonzero came
+   entirely from the missing `∂Γ`. The test is now inverted to the correct
+   known answer (`< 1e-12`), with a companion asserting the machinery is *not*
+   trivially zero for a non-metric block `Θ_(2) = g_(2) − βR_(2)`.
+
+So gate A never caught it, because gate A works at `β = 0` where `Θ = I` is
+constant and every derivative vanishes for both implementations.
+
+### H.2 Why the suite was slow, and the fix
+
+`second_derivs_from_theta_jets` took **10.18 s per call** — 99% of the pipeline.
+A profile showed 1.15 M calls to `Jet.ex` and 191 k to `Jet._align`, all from
+`_cov_deriv_4tensor_jet` doing per-entry `Jet` arithmetic over `d^4 = 256`
+entries × 20 calls. Every one of those tiny operations re-ran
+`_align`/`broadcast_to`, so the cost was pure interpreter overhead.
+
+Both `_cov_deriv_mixed_jet` and `_cov_deriv_4tensor_jet` are now written as a
+handful of `einsum_deriv` contractions over the whole block:
+
+    nabla_a T_{bcde} = DT - ( Gamma^t_{da} T_{tbce} + Gamma^t_{db} T_{atce}
+                            + Gamma^t_{dc} T_{abte} + Gamma^t_{de} T_{abct} )
+
+The four contractions carry **different** index pairs, which is the classic way
+this derivative goes subtly wrong, so each is spelled out rather than looped.
+
+| | before | after |
+|---|---|---|
+| `second_derivs_from_theta_jets` | 10.18 s | 2.1 s |
+| full test suite | 201 s | **63 s** |
+| slowest single test | 55.8 s | 8.3 s |
+
+The suite slowdown was not the vector work of the matter tests themselves: those
+5 tests simply called the 10 s routine 14 times between them.
+
+### H.3 Re-derived finite-beta numbers
+
+Regenerate with `python3 scripts/report_finite_beta.py`. Both fixes are in:
+the sector-2 slot (G.8) and the missing `∂Γ` (H.1).
+
+**Vacuum flat FRW**, `a = t^(2/3)`, `t = 2`:
+
+    E_00/(9H^2) = 1 + c*beta,   c = 1.071002   (spread 3.7e-5 over beta = 1e-3..1e-5)
+
+    history of this coefficient:  0.630959  (sector-2 bug + missing dGamma)
+                                  1.104     (sector-2 fixed, dGamma still missing)
+                                  1.071002  (both fixed)
+
+**Massless scalar on the GR solution** `a = t^(2/3)`, `phi = -C/t`:
+
+| beta | `E_00/beta` | dressing contrast `/beta` | `Lambda_G/beta` |
+|---|---|---|---|
+| 1e-2 | -4.450726 | -5.522092 | 3.964990 |
+| 1e-3 | -4.285189 | -5.356215 | 3.787403 |
+| 1e-4 | -4.269347 | -5.340339 | 3.770400 |
+| 1e-5 | -4.267770 | -5.338758 | 3.768707 |
+
+`E_00 -> 0` linearly in `beta`, so a GR solution remains a solution in the limit;
+the dressing contrast and `Lambda_G` are genuine O(beta) effects.
+
+**Unaffected**, because they never touch the jet path: gates A/B/C, the rung-1
+mode basis, the rung-2 modified Friedmann constraint, and the `Lambda_G ∝ H^4`
+result. The exponent re-measures at **4.0581** on `a = t^n`, and
+`Lambda_G/H^4` at `beta = 1e-2` is `0.0899, 0.0829, 0.1546, 0.3652` for
+`n = 0.5, 2/3, 1, 2` — unchanged, as it must be.
+
+### H.4 The tally, updated
+
+Six self-inflicted findings now: A.1, B.1/B.2, the two-form "Gauss-Bonnet"
+reading, `R_G = R` at identity, the raised-Riemann slot, and the missing `∂Γ`.
+Four were caught by running a method against a known answer; one by comparing two
+independent implementations; this one by an optimisation that turned out to
+change a result.
+
+The recurring shape: **a quantity was treated as constant when it was not** —
+`gF` in the wrong slot, `R` in the wrong slot, and now `Γ` with zero
+derivatives. Whenever a "constant" enters a derivative, check it.
