@@ -928,28 +928,29 @@ def _cov_deriv_mixed_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
 
 
 def _cov_deriv_matrix_jet(j: Jet, gamma: Jet, direction: int) -> Jet:
-    """(nabla_direction A) for a matrix jet A with two lower indices.
+    """(nabla_direction A) for a matrix jet A with two LOWER indices.
 
     (nabla_d A)_{lam mu} = d_d A_{lam mu} - Gamma^t_{d lam} A_{t mu}
                                             - Gamma^t_{d mu} A_{lam t}
+
+    The two contractions carry DIFFERENT index pairs, which is the standard way
+    this derivative goes subtly wrong, so they are written separately. Vectorised
+    over the block and, crucially, using a connection that carries its own
+    derivatives: see the note in `_connection_slice`. Without those this returns
+    the right value for `nabla g` (zero) but a wrong derivative, so a second
+    application gives nibla nibla g =/= 0, which is impossible -- g is covariantly
+    constant. Caught by scripts/audit_known_answers.py section C.
     """
+    from .jet import Jet, einsum_deriv
+
     d = j.d
-    # Written explicitly rather than with einsum_deriv because the two
-    # connection contractions carry DIFFERENT index pairs; getting them the same
-    # way round is the standard way this derivative goes subtly wrong.
-    out = []
-    for lam in range(d):
-        row = []
-        for mu in range(d):
-            acc = _entry(j, lam, mu).df[direction]
-            for t in range(d):
-                acc = acc - (
-                    _entry3(gamma, t, direction, lam) * _entry(j, t, mu)
-                    + _entry3(gamma, t, direction, mu) * _entry(j, lam, t)
-                )
-            row.append(acc)
-        out.append(row)
-    return _ja(np.asarray(out, dtype=object))
+    DT = Jet(
+        np.ascontiguousarray(j.df[direction]),
+        np.ascontiguousarray(j.ddf[:, direction]),
+        np.zeros((d, d) + j.shape),
+    )
+    g = _connection_slice(gamma, direction)      # g[t, n] = Gamma^t_{direction n}
+    return DT - einsum_deriv("ta,tb->ab", g, j) - einsum_deriv("tb,at->ab", g, j)
 
 
 def _cov_deriv_4tensor_jet(j: Jet, gamma: Jet, direction: int) -> Jet:

@@ -1073,3 +1073,110 @@ change a result.
 The recurring shape: **a quantity was treated as constant when it was not** —
 `gF` in the wrong slot, `R` in the wrong slot, and now `Γ` with zero
 derivatives. Whenever a "constant" enters a derivative, check it.
+
+## I. Pre-rung-3 audit against known answers
+
+Before building anything else on top of the machinery, everything was re-run
+against answers that are already known. `scripts/audit_known_answers.py` is the
+executable form of that rule: 77 checks, each with a closed-form value, a metric
+identity, or a comparison of two genuinely different implementations. Sections
+A-F run in the test suite (`tests/test_audit.py`, ~7 s); section G is run
+manually.
+
+### I.1 What is now covered
+
+| section | what it pins | worst deviation |
+|---|---|---|
+| A | metric compatibility `∇g = 0`; Riemann contractions `R^ρ_{σρν}=R_{σν}`, `R^ρ_{σμρ}=−R_{σμ}`; Ricci symmetry; first Bianchi; de Sitter closed forms (`R_{μνρσ}=H²(g_{μρ}g_{νσ}−g_{μσ}g_{νρ})`, `R=12H²`, `K=24H⁴`); Schwarzschild `K=12Rs²/r⁶` and `R=0`; FRW `R=6(Ḣ+2H²)` | 1e-16 – 1e-11 |
+| B | `[∇_μ,∇_ν]A^ρ_σ = R^ρ_{τμν}A^τ_σ − R^τ_{σμν}A^ρ_τ` on 4 backgrounds | 3.6e-15 |
+| C | `∇∇g = 0` (a covariantly constant tensor must have zero second derivative) | 1.9e-16 |
+| D | contracted Bianchi `∇_μG^{μν} = 0` on 4 backgrounds | 1.9e-11 |
+| E | `D_{μν}` symmetric and exactly zero at `Θ = Ĩ`; `Λ_G(Θ=Ĩ)=0`; `Λ_G` single-eigenvalue closed form `(λ−1−lnλ)/(2β)` | 0 – 5.7e-15 |
+| F | `curvature_jet`, `ricci_tensor_jet`, `ricci_scalar_jet`, `covariant_riemann_jet`, `covariant_form_metric_jet` against the exact layer | 1.3e-15 |
+| G | divergence of the full modified field equation — **OPEN**, see I.3 | O(β) |
+
+The de Sitter background is constructed inside the audit rather than shipped
+(`frw_exact` is linear in `t` by design), and it is the cleanest closed-form
+curvature available: maximally symmetric, so `K = 24H⁴` and
+`R_{μνρσ} = H²(g_{μρ}g_{νσ}−g_{μσ}g_{νρ})` are exact. It has no generated
+Christoffel tables, so sections C, E and F skip it — printed as `SKIP` rather
+than silently dropped.
+
+### I.2 Three bugs in the audit itself, and one in dead code
+
+Every failure found in this pass was, once again, ours — but this time in the
+*audit*, not the library. Worth recording, because a check that is wrong is worse
+than no check:
+
+1. **Wrong "known answer"** for linear FRW. I asserted `R = 12H_exp²`, which
+   assumes `Ḣ_exp = 0`. For `a = a₀ + Ht` the expansion rate is `H/a` and
+   `Ḣ_exp = −Ȧ²/a² ≠ 0`; the measured `0.375` was exactly `6(Ḣ+2H²)`. The code
+   was right. This is the seventh time a "known answer" needed auditing itself.
+2. **Wrong einsum free index** in metric compatibility: I wrote
+   `einsum('lmt,tn->lmn', Γ, g)` for `Γ^λ_{μν}g_{λρ}`, which varies the wrong
+   slot. Correct is `einsum('lmn,lr->mnr', Γ, g)`. It reported `∇g = 2.55`.
+3. **Silent transpose when stacking jets by hand.** `np.array([[c.df for c in
+   row] ...])` gives shape `(4,4,4)` for a `(1,1)` tensor, exactly like the
+   correct `(d,d,d)`, but with the derivative axis in the wrong slot — so it
+   transposes instead of raising. `Jet` expects derivative axes FIRST. Fixed by
+   building the tensor as an outer product with `einsum_deriv`, which cannot put
+   the axes anywhere else.
+4. **Wrong divergence formula** in section D: `Γ^μ_{μλ}` is the trace over
+   `gamma[μ,μ,λ]`, i.e. `einsum('mml->l', Γ)`, not `einsum('mmm->m', Γ)`, and
+   `∇_μG^{μν}` is a **vector** (one free index), not a `(d,d,d)`. It reported a
+   `0.093` residual on FRW against `1e-12` on Schwarzschild, which is what gave
+   it away.
+
+The one library defect found: **`_cov_deriv_matrix_jet` had the same missing
+`∂Γ` bug as H.1** (`∇g = 0` exactly but `∇∇g ≠ 0`, which is impossible). It is
+**dead code** — nothing in the pipeline calls it — so no reported number was
+affected, but it has been rewritten in the same vectorised, derivative-carrying
+form as the others, and section C now guards it.
+
+### I.3 OPEN: the modified field equation is not divergence-free at finite β
+
+This is the one thing the audit could not explain, and it is recorded as **open**
+rather than as a finding about the theory. Six times a "the paper is wrong"
+conclusion has turned out to be ours; this is not going to be the seventh without
+more evidence.
+
+The combination
+
+    LHS_{μν} = R_{G μν} − ½ g_{μν}(R_G − 2Λ_G) + D_{μν}
+
+should satisfy `∇^μ LHS_{μν} = 0` if it is the metric variation of a
+diffeomorphism-invariant action. At `β = 0` it does (`9e-11`, i.e.
+`3G_{μν}` is divergence-free). At finite `β`:
+
+| background | `\|∇·LHS\|` at β=1e-2 | `\|∇·LHS\| / β` | ratio to `\|LHS\|` |
+|---|---|---|---|
+| FRW power law | 4.410e-03 | 4.4096e-01 | 4.4e-03 |
+| Schwarzschild | 2.351e-04 | 2.3515e-02 | 9.0e-02 |
+
+`|∇·LHS| / β` is constant to **4 significant figures across β = 1e-2, 1e-3,
+1e-4**, so the residual is exactly first order in β, not numerical noise.
+
+What has been ruled out:
+
+* **Not a sign error in the assembly.** All four combinations of
+  `D → ±D` and `Λ_G → ±Λ_G` were measured at β = 1e-2 on FRW power law:
+  `4.410e-03`, `8.491e-03`, `2.910e-03`, `1.172e-03`. None vanishes; the closest
+  is 2.7× below the largest. A sign error would zero one of them.
+* **Not my divergence operator.** The identical machinery returns `∇·G_{μν} =
+  1.9e-11` on the same backgrounds, where the answer is known to be zero.
+* **Not the derivative layer.** Differentiated by finite differences of the
+  value-level blocks, independent of the jet layer.
+* **Not `D_{μν}` block conventions.** `D_tensor_terms` does not read `G_blocks`
+  at all; its value is fixed by `second_derivs_from_theta_jets`.
+
+What remains plausible: a term missing from our `D_{μν}` transcription of Eq.
+(68), a normalisation mismatch in how `Λ_G` enters the field equation, or a
+genuine feature of the theory. **`D_tensor_terms` is the least-validated piece in
+the codebase** — unlike `R_G`, it has no closed-form known answer on any
+background, so section E can only pin its symmetry and its vanishing at `Θ = Ĩ`.
+
+**Consequence for rung 3, which is why this matters now:** if the LHS is not
+divergence-free, then the `(ij)` equation and the `(00)` constraint are not
+guaranteed to be consistent, so an `Ḣ(H)` solved from `(ij)` may not satisfy the
+constraint. Any `w_eff` result must therefore be checked against *both*
+equations, not just `(ij)`.
