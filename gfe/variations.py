@@ -259,56 +259,122 @@ def dressed_ricci_scalar(vectorised_trace: np.ndarray) -> float:
     return float(np.asarray(vectorised_trace, dtype=float))
 
 
+def _flat_2form_cov(g2_cov: np.ndarray) -> np.ndarray:
+    """The raw flattened covariant 2-form block, `flat[i,j] = 2 g_(2)[basis_i,basis_j]`.
+
+    This is the `GF` of ``gfe.forms.flatten_2form`` *before* it is multiplied by
+    `gF^{-1}`. ``flatten_2form`` always returns the MIXED operator
+    `G_(2) g_(2)^{-1}`; Eq. (67) needs the covariant `[G_(2)]_{mu nu rho sigma}`,
+    so the raw block has to be available separately.
+    """
+    from .forms import bivector_basis
+
+    g2_cov = np.asarray(g2_cov, dtype=float)
+    d = g2_cov.shape[0]
+    basis = bivector_basis(d)
+    m = len(basis)
+    out = np.empty((m, m), dtype=float)
+    for i, (mu, nu) in enumerate(basis):
+        for j, (rho, sig) in enumerate(basis):
+            out[i, j] = 2.0 * g2_cov[mu, nu, rho, sig]
+    return out
+
+
 def dressed_ricci_tensor(
     G_blocks: dict,
     ricci: np.ndarray,
     riemann_mixed: np.ndarray,
+    g: np.ndarray | None = None,
 ) -> np.ndarray:
-    """R_{G mu nu}, [P1] Eq. (67).
+    """R_{G mu nu}, [P1] Eq. (67), transcribed literally from the source.
 
-        R_{G mu nu} = G_(0) R_{mu nu}
-                      + [G_(1)]^rho_mu R_{rho nu}
-                      - [G_(2)]^{rho1 rho2}_{mu eta} R^eta_{rho1 rho2 nu}
-                      + 2 [G_(2)]^{eta rho1 rho2}_mu R_{rho1 rho2 nu eta}
+    Source form (/tmp/p1src/Gravity_from_entropy_Q8.tex, line 625):
+
+        R^G_{mu nu} = G_(0) R_{mu nu} + [G_(1)]_mu^{ rho} R_{rho nu}
+                      - [G_(2)]_{rho1 rho2 mu eta} R_nu^{ eta rho1 rho2}
+                      + 2 [G_(2)]_mu^{ eta rho1 rho2} R_{rho1 rho2 nu eta}
+
+    **The index placement matters, and the previous version had it wrong.** In
+    term 3 the Riemann carries three UPPER indices and `nu` lower, i.e.
+    `R_nu^{eta rho1 rho2} = g^{eta a}g^{rho1 b}g^{rho2 c}g_{nu d}R^d_{abc}`.
+    In term 4 the two-form block has `mu` first and `(eta, rho1, rho2)` raised,
+    i.e. `[G_(2)]_mu^{eta rho1 rho2} = g^{eta a}g^{rho1 b}g^{rho2 c}[G_(2)]_{mu a b c}`.
+    The old code contracted `R^eta_{rho1 rho2 nu}` and an all-lower flattened
+    block, which sums a (2,2) block against the Riemann in mismatched slots.
+
+    KNOWN ANSWER (verified, ``test_dressed_ricci_is_three_times_ricci_at_identity``)
+    -------------------------------------------------------------------------------
+    At the deformation-free point `G = I` every block is the metric-induced
+    identity operator: `G_(0) = 1`, `[G_(1)]_mu^rho = delta_mu^rho`,
+    `G_(2) = g_(2)`. Then
+
+        R_{G mu nu} = 3 R_{mu nu}       (exactly)
+
+    measured 0.0-2.2e-16 on five backgrounds including Ricci-flat
+    Schwarzschild (where both sides vanish). The factor 3 is not an error: it is
+    the same 3 that appears in gate A's `L = 3 beta R`, and it is exactly what
+    makes `kappa_GR = alpha/(6 beta)` rather than `alpha/(2 beta)`.
+
+    **`R_G = R` was tried first and is WRONG** -- it was our assumption, not the
+    theory's, and chasing it produced two rounds of false "the paper is broken"
+    conclusions. The paper is correct.
 
     Parameters
     ----------
     G_blocks : dict
-        The Theta = G^{-1} blocks from ``gfield_constraint``, i.e. the
-        *constrained* G-field. Index placement follows [P7] Eq. (17): one
-        index up.
+        `Theta = G^{-1}` blocks. `G_blocks[0]` is a scalar, `G_blocks[1]` is the
+        MIXED (1,1) block, `G_blocks[2]` is the flattened MIXED 2-form operator
+        `G_(2) g_(2)^{-1}` in the bivector basis (what `theta_jets` produces).
     ricci : (d, d) R_{mu nu}
-    riemann_mixed : (d, d, d, d) R^rho_{sigma mu nu}
-
-    Notes
-    -----
-    Term 1 is the scalar block, which is 1x1 and multiplies R_{mu nu} directly.
-    The two-form terms need the flattened 6x6 block mapped back to index form.
-    Because [P1] Eq. (67) and [P7]/[P6] differ in index placement for the
-    two-form block, this function requires the caller to pass a *consistent*
-    block; ``_unflatten_2form_block`` converts the flattened 6x6 into the
-    mixed-index 4-tensor form used above.
+    riemann_mixed : (d, d, d, d) R^rho_{sigma mu nu}, FIRST index raised.
+    g : (d, d) metric. Required whenever `G_blocks[2]` is nonzero, because the
+        mixed 2-form operator has to be converted back to the covariant
+        `[G_(2)]_{mu nu rho sigma}` before Eq. (67) can be applied.
     """
+    from .metric import covariant_form_metric
+
     G0 = float(np.asarray(G_blocks[0]).reshape(()))
     G1 = np.asarray(G_blocks[1], dtype=float)
-    G2_tensor = _unflatten_2form_block(G_blocks[2])
     ricci = np.asarray(ricci, dtype=float)
     R = np.asarray(riemann_mixed, dtype=float)
     d = ricci.shape[0]
 
     out = np.zeros((d, d), dtype=float)
+    out += G0 * ricci                                    # term 1
+    out += np.einsum("rm,rn->mn", G1, ricci)             # term 2
 
-    # Term 1: G_(0) R_{mu nu}
-    out += G0 * ricci
+    M2 = np.asarray(G_blocks[2], dtype=float)
+    if not np.any(M2):
+        return out                                       # two-form terms vanish
 
-    # Term 2: [G_(1)]^rho_mu R_{rho nu}
-    out += np.einsum("rm,rn->mn", G1, ricci)
+    m_expected = d * (d - 1) // 2
+    if M2.shape != (m_expected, m_expected):
+        raise ValueError(
+            f"G_blocks[2] has shape {M2.shape}, but a bivector block in d={d} "
+            f"must be {m_expected}x{m_expected}"
+        )
 
-    # Term 3: -[G_(2)]^{rho1 rho2}_{mu eta} R^eta_{rho1 rho2 nu}
-    out -= np.einsum("abme,eabn->mn", G2_tensor, R, optimize=True)
+    if g is None:
+        raise ValueError(
+            "dressed_ricci_tensor needs `g` when G_blocks[2] is nonzero: Eq. (67) "
+            "uses the COVARIANT [G_(2)]_{mu nu rho sigma}, while G_blocks[2] holds "
+            "the MIXED G_(2) g_(2)^-1, and only the metric converts between them."
+        )
+    g = np.asarray(g, dtype=float)
+    g_inv = np.linalg.inv(g)
+    g2_cov = covariant_form_metric(g)
 
-    # Term 4: +2 [G_(2)]^{eta rho1 rho2}_mu R_{rho1 rho2 nu eta}
-    out += 2.0 * np.einsum("eabm,abne->mn", G2_tensor, R, optimize=True)
+    # mixed flattened operator M = GF . gF^-1  =>  GF = M . gF, then unflatten.
+    G2_tensor = _unflatten_2form_block(M2 @ _flat_2form_cov(g2_cov))
+
+    # term 3: -[G_(2)]_{rho1 rho2 mu eta} R_nu^{eta rho1 rho2}
+    R_upper3 = np.einsum("vd,ea,fb,gc,dabc->vefg", g, g_inv, g_inv, g_inv, R)
+    out -= np.einsum("pqme,vepq->mv", G2_tensor, R_upper3, optimize=True)
+
+    # term 4: +2 [G_(2)]_mu^{eta rho1 rho2} R_{rho1 rho2 nu eta}
+    G2_raised = np.einsum("ea,fb,gc,mabc->mefg", g_inv, g_inv, g_inv, G2_tensor)
+    R_lower = np.einsum("ad,dbmn->abmn", g, R)
+    out += 2.0 * np.einsum("mefg,fgve->mv", G2_raised, R_lower, optimize=True)
 
     return out
 
@@ -666,7 +732,7 @@ def einstein_residual(
     ricci = np.asarray(ricci, dtype=float)
     g_inv = np.linalg.inv(g)
 
-    RG_munu = dressed_ricci_tensor(G_blocks, ricci, riemann_mixed)
+    RG_munu = dressed_ricci_tensor(G_blocks, ricci, riemann_mixed, g)
     RG = float(np.einsum("mn,mn->", g_inv, RG_munu))
 
     # Sanity check that the caller's scalar agrees with the metric contraction

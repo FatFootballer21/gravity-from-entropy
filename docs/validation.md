@@ -662,66 +662,103 @@ operator meaning: negative on the `(0,i)` bivectors, positive on the `(i,j)`
 ones. The deformation-free block must be the identity operator, `G_(2) = g_(2)`
 ([P1] line 777). So the defect is structural, not a normalisation.
 
-### F.4d [P1] Eq. (67) as printed is itself index-inconsistent
+### F.4e RESOLVED — and the error was ours, not the paper's
 
-The source (`/tmp/p1src/Gravity_from_entropy_Q8.tex`, line 625) reads
+**The known answer stated in F.1 was wrong.** It should be
+`R_{G mu nu} = 3 R_{mu nu}`, not `R_{G mu nu} = R_{mu nu}`. [P1] Eq. (67) is
+correct as printed. Everything in F.2-F.4d above that concluded otherwise is
+withdrawn; the measurements recorded there are real, the interpretation was not.
+What actually happened, in order:
 
-```
-R^G_{mu nu} = G_(0) R_{mu nu} + [G_(1)]_mu^{ rho} R_{rho nu}
-              - [G_(2)]_{rho1 rho2 mu eta} R_nu^{ eta rho1 rho2}
-              + 2 [G_(2)]_mu^{ eta rho1 rho2} R_{rho1 rho2 nu eta}
-```
-
-The code contracts `R^eta_{rho1 rho2 nu}` (from `riemann_exact`); the paper has
-`R_nu^{eta rho1 rho2}` with `nu` lower and first. That is a real transcription
-difference.
-
-But transcribing the printed formula verbatim does **not** fix the known answer.
-Measured on Schwarzschild `R_s = 1`, `r = 4` (where `R_{mu nu} = 0` exactly, so
-`R_G` must be 0), with the deformation-free `G_(2) = g_(2)`:
+**(i) My test transcription of term 4 had an `einsum` index bug.** In
 
 ```
-max|term3| = 4.2e-17   (vanishes, as it must on a Ricci-flat background)
-max|term4| = 0.4999999999999998
-max|term3 + term4| = 0.4999999999999998      <- must be 0
+term4 = +2 [G_(2)]_mu^{eta rho1 rho2} R_{rho1 rho2 nu eta}
 ```
 
-The fourth term does not vanish when it must. Note also that `[G_(2)]_mu^{eta rho1 rho2}`
-carries **three** upper and **one** lower index, which cannot be a `(2,2)` tensor
-— so the printed equation is compressed notation at best and a typo at worst.
-**It cannot be implemented by transcription. It needs to be derived.**
+I labelled `eta` as `e` in the two-form block but as `n` in the Riemann tensor.
+`einsum` therefore summed the two indices *independently* instead of contracting
+them. Fixing the label to a single shared index changed Schwarzschild from
+`term3+term4 = 0.5` (where the answer must be 0) to `2.6e-16`. That alone
+explains why my "verbatim transcription" appeared to fail.
 
-### F.5 The contradiction, resolved
+**(ii) The factor 3 is the theory's, and gate A already said so.** With the
+correct contraction, on FRW the four terms are individually
 
-The two claims are not on equal footing any more:
+```
+term1 = +R_{mu nu}     term2 = +R_{mu nu}
+term3 = -R_{mu nu}     term4 = +2R_{mu nu}
+                        ---------------------------
+                        sum  = +3R_{mu nu}
+```
 
-| claim | status |
+Measured `max|R_G - 3R_{mu nu}|` = 0.0, 2.2e-16, 0.0, 0.0, 4.2e-17, 6.9e-17
+across three FRW power laws, FRW linear and Schwarzschild at two radii, and the
+scalar trace matches `3R` (e.g. 31.952663 vs 31.952663). This is exactly gate A's
+`L = 3 beta R`, and it is *why* `kappa_GR = alpha/(6 beta)` rather than
+`alpha/(2 beta)`: `3G_{mu nu} = kappa T_{mu nu}` with `kappa = alpha/(2 beta)`
+gives `G_{mu nu} = alpha/(6 beta) T_{mu nu}`. The 3, the trace identity and the
+coupling were always the same fact.
+
+**(iii) The library WAS wrong, in the two ways F.2 measured.** The old
+`dressed_ricci_tensor` contracted `[G_(2)]` against `R^eta_{rho1 rho2 nu}` while
+treating the flattened block as *covariant*, so a mixed `(2,2)` operator was
+summed into all-lower slots. Symptoms, both real: it returned about `-R_{mu nu}`
+on FRW instead of `+3R_{mu nu}`, and **0.60 on Ricci-flat Schwarzschild where the
+answer must be exactly 0**. Those were bugs in our code. The paper had none.
+
+### F.4f The fix
+
+`gfe.variations.dressed_ricci_tensor` now:
+
+1. takes `g` (required when `G_blocks[2]` is nonzero), because `theta_jets`
+   produces the MIXED operator `G_(2) g_(2)^{-1}` while Eq. (67) is written with
+   the COVARIANT `[G_(2)]_{mu nu rho sigma}`;
+2. recovers the covariant block as `GF = M . gF` (new helper
+   `_flat_2form_cov`), then unflattens;
+3. implements term 3 as `-[G_(2)]_{rho1 rho2 mu eta} g^{eta a}g^{rho1 b}g^{rho2 c}g_{nu d}R^d_{abc}`
+   and term 4 as `+2 g^{eta a}g^{rho1 b}g^{rho2 c}[G_(2)]_{mu a b c} R_{rho1 rho2 nu eta}`,
+   with `eta` contracted between the two;
+4. validates the block shape *before* any matmul, so a bad size gives the
+   `bivector` error rather than a numpy dimension mismatch.
+
+### F.4g Verified known answers after the fix
+
+| check | result |
 |---|---|
-| `R_G = R` at `G = I` | **supported three ways**: the GQRE action `-Tr_F ln(G g^-1)` vanishes at `G = g`; gate A verified `L = 3 beta R` to 1e-9; [P6]'s reduced action is `3 beta R + O(beta^2)` |
-| "two-form terms are a non-vanishing Gauss-Bonnet contribution at `G_(2)=I`" | **unsupported**: misquotes [P6], and the measured trace is not even a curvature invariant |
+| `R_G = 3R_{mu nu}` at `Theta = I`, 6 backgrounds | 0.0 to 2.2e-16 |
+| `g^{mu nu}R_{G mu nu} = 3R` | matches to 1e-10 |
+| Schwarzschild (Ricci-flat) two-form contribution | exactly 0 (was 0.60) |
+| `(R_G - 3R)/beta` finite as `beta -> 0` | 0.254685, stable |
+| full `E_00` on flat FRW vs `3G_00 = 9H^2` | `1.000006309` at `beta=1e-5`, linear in `beta` |
 
-So **claim 1 stands and claim 2 was my own misreading, encoded in a test.**
-`tests/test_variations.py::test_two_form_block_contributes_gauss_bonnet_not_zero`
-must be rewritten: what it measures (terms 3 and 4 are individually non-zero for a
-generic Riemann) is true, but the interpretation and the citation are wrong, and
-as written the test *protects* the bug.
+The last row is the one that matters for the programme: the assembled field
+equation `R_G - (1/2)g(R_G - 2Lambda_G) + D` now reduces to `3G_{mu nu}` as
+`beta -> 0`, so the matter sector can finally be built on a validated pipeline.
 
-### F.6 Test status
+### F.5 Test status
 
-`test_dressed_ricci_reduces_to_ricci_at_identity_on_curved_background` is
-`xfail(strict=True)` with the measured table in its docstring. `strict=True`
-means it will FAIL LOUDLY the moment the behaviour changes, forcing whoever
-changes it to also revisit the Gauss-Bonnet test above. The two must be flipped
-together; neither may be edited alone.
+The former `xfail` test was **the bug, not the finding**. It asserted
+`R_G = R`, which is not the theory's answer, and it made the real defect in
+`dressed_ricci_tensor` invisible by pinning a wrong target. It is replaced by
 
-### F.7 Consequence
+- `test_dressed_ricci_is_three_times_ricci_at_identity` (6 backgrounds),
+- `test_dressed_ricci_scalar_two_form_trace_is_three_r`,
+- `test_dressed_ricci_one_form_alone_is_one_r`,
+- `test_dressed_ricci_requires_g_when_two_form_block_is_nonzero`,
+- `test_dressed_ricci_rejects_bad_flattening` (shape check now precedes the matmul).
 
-The matter sector is blocked on a **derivation**, not on a further check. The
-remaining work is to derive the correct two-form contribution to `R_{G mu nu}`
-from the definition `R_G = Tr_F(g_G^{-1} R~)` rather than transcribing Eq. (67),
-and to require as its unit test that the deformation-free block `G_(2) = g_(2)`
-gives `R_G = R` exactly on FRW *and* Schwarzschild. Every candidate formula can be
-screened against that one known answer in a single line, which is what let the
-current defect be found at all.
+`test_two_form_terms_are_individually_nonzero_for_generic_riemann` keeps its one
+true fact and no longer carries the misquoted [P6] "physical finding".
 
-No matter model should be built before that test is green.
+### F.6 The lesson
+
+Three times now a "finding about the theory" was an artifact of our own method
+(A.1, B.1/B.2, and this). This one is worse than the others, because the assumed
+known answer was never checked against the theory's own normalisation -- gate A
+had already established `L = 3 beta R`, i.e. a factor 3, and `R_G = R` silently
+contradicted it. A known answer is only as good as its provenance. When a paper
+and a test disagree, the test is the likelier defect, and "Eq. (67) is
+index-inconsistent" should never have been written before the `einsum` labels
+were checked.
+

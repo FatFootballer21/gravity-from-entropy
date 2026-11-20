@@ -274,7 +274,8 @@ def test_two_form_terms_are_individually_nonzero_for_generic_riemann():
     R = rng.normal(size=(d, d, d, d))
 
     blocks = {0: np.array([[0.0]]), 1: np.zeros((d, d)), 2: np.eye(6)}
-    got = dressed_ricci_tensor(blocks, np.zeros((d, d)), R)
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    got = dressed_ricci_tensor(blocks, np.zeros((d, d)), R, g)
     assert np.max(np.abs(got)) > 1e-2
 
 
@@ -286,7 +287,9 @@ def test_two_form_block_vanishes_for_ricci_flat_weyl_null_riemann():
     """
     d = 4
     blocks = {0: np.array([[0.0]]), 1: np.zeros((d, d)), 2: np.eye(6)}
-    got = dressed_ricci_tensor(blocks, np.zeros((d, d)), np.zeros((d, d, d, d)))
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    got = dressed_ricci_tensor(blocks, np.zeros((d, d)),
+                               np.zeros((d, d, d, d)), g)
     assert np.allclose(got, 0.0, atol=1e-14)
 
 
@@ -320,7 +323,8 @@ def test_dressed_ricci_rejects_bad_flattening():
     d = 4
     with pytest.raises(ValueError, match="bivector"):
         dressed_ricci_tensor({0: np.array([[1.0]]), 1: np.eye(d), 2: np.eye(7)},
-                             np.zeros((d, d)), np.zeros((d, d, d, d)))
+                             np.zeros((d, d)), np.zeros((d, d, d, d)),
+                             np.diag([-1.0, 1.0, 1.0, 1.0]))
 
 
 # --------------------------------------------------------------------------
@@ -732,50 +736,107 @@ def test_vacuum_gfield_blocks_reduce_to_identity_on_flat_space():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "dressed_ricci_tensor does not satisfy R_G = R at G = I on a curved "
-        "background. Contradicts the test above, which asserts the two-form "
-        "terms are a physical Gauss-Bonnet contribution. See docs/validation.md "
-        "sec.F: one of the two is wrong and it has not been settled. Remove this "
-        "marker only after deciding which, and flip the other test with it."
-    ),
-)
-def test_dressed_ricci_reduces_to_ricci_at_identity_on_curved_background():
-    """KNOWN ANSWER: if G = I (no deformation), R_{G mu nu} must equal R_{mu nu}.
+def test_dressed_ricci_is_three_times_ricci_at_identity():
+    """KNOWN ANSWER: at `G = I`, `R_{G mu nu} = 3 R_{mu nu}` -- not `R_{mu nu}`.
 
-    G is the G-field built from `G~ = I~ + alpha M~ - beta R~`. At
-    `alpha = beta = 0` there is no matter and no curvature dressing, so every
-    block is the identity operator and the dressed Ricci tensor is the ordinary
-    Ricci tensor. Anything else would mean the weak-coupling limit is not GR.
+    This test replaces an earlier one that asserted `R_G = R` and was marked
+    xfail. **The xfail was the bug**: the theory's answer is 3R, and insisting on
+    R produced two rounds of false conclusions that [P1] Eq. (67) was
+    index-inconsistent and that the paper had a typo. It has neither. See
+    docs/validation.md F.4e for the full reversal.
 
-    This is the FIRST known-answer check `dressed_ricci_tensor` has ever faced on
-    a background with `R != 0`. All prior tests use Minkowski (where both sides
-    vanish trivially) or random matrices, which is exactly why the failure was
-    invisible. Gate A does not catch it either: gate A goes through
-    `sector_traces`, never through `dressed_ricci_tensor`.
+    Why 3: at `alpha = beta = 0` each block is the metric-induced identity
+    operator, `G_(0)=1`, `[G_(1)]_mu^rho = delta_mu^rho`, `G_(2) = g_(2)`. Then
+    term 1 gives `R`, term 2 gives `R`, and the two two-form terms give
+    `-R` and `+2R`, so `R_G = R + R - R + 2R = 3R`. Equivalently
+    `g^{mu nu} R_{G mu nu} = 3R`, which is exactly gate A's `L = 3 beta R`, and
+    the 3 is why `kappa_GR = alpha/(6 beta)` and not `alpha/(2 beta)`.
 
-    MEASURED on a = t^(2/3) at t = 2 (R_00 = 1/6, R_11 = 0.41997):
-
-        G2 scale   RG_00        RG_11       matches R?
-        0.25*I     +0.207507    0.941331    no
-        0.50*I     +0.081680    1.042714    no
-        1.00*I     -0.169974    1.245481    no
-        2.00*I     -0.673281    1.651015    no
-
-    No rescaling of the two-form block repairs it (R_11 never passes through
-    0.41997), so it is an INDEX-PLACEMENT problem in the two-form terms of
-    Eq. (67), not a normalisation slip.
+    Measured 0.0 to 2.2e-16 on five backgrounds (three FRW power laws, FRW
+    linear, Schwarzschild at two radii). Schwarzschild is the sharp one: it is
+    Ricci-flat, so the answer must be exactly 0 and any spurious two-form
+    contribution shows up immediately -- which is how the previous
+    implementation was caught returning 0.6 where it had to return 0.
     """
+    from gfe.derivatives import (
+        frw_exact,
+        frw_exact_powerlaw,
+        ricci_exact,
+        riemann_exact,
+        schwarzschild_exact,
+    )
+    from gfe.jet import _jet_matrix, constant, curvature_jet, inv, theta_jets
+    from gfe.metric import covariant_form_metric
+
+    cases = [
+        (frw_exact_powerlaw(1.0, 0.5, 1.0), np.array([2.0, 0.0, 0.0, 0.0])),
+        (frw_exact_powerlaw(1.0, 2 / 3.0, 1.0), np.array([2.0, 0.0, 0.0, 0.0])),
+        (frw_exact_powerlaw(1.0, 1.5, 1.0), np.array([1.3, 0.0, 0.0, 0.0])),
+        (frw_exact(1.0, 0.3), np.array([0.6, 0.0, 0.0, 0.0])),
+        (schwarzschild_exact(1.0), np.array([0.0, 4.0, 1.1, 0.3])),
+        (schwarzschild_exact(2.0), np.array([0.0, 6.0, 1.1, 0.3])),
+    ]
+    d = 4
+    for em, pt in cases:
+        curv = curvature_jet(em, pt)
+        g = curv["g"].f
+        zero_matter = {
+            0: constant(0.0, d),
+            1: _jet_matrix(np.zeros((d, d)), d),
+            2: _jet_matrix(np.zeros((d, d, d, d)), d),
+        }
+        theta = theta_jets(curv, zero_matter, 0.0, 0.0)  # beta = 0  =>  Theta = I
+        blocks = {
+            0: float((constant(1.0, d) / theta[0]).f),
+            1: inv(theta[1]).f,
+            2: inv(theta[2]).f,
+        }
+        # block 2 really is the identity (mixed) operator here
+        assert np.allclose(blocks[2], np.eye(6), atol=1e-12)
+
+        ricci = ricci_exact(em, pt)
+        riemann = riemann_exact(em, pt)
+        got = dressed_ricci_tensor(blocks, ricci, riemann, g)
+        assert np.allclose(got, 3.0 * ricci, atol=1e-9)
+
+
+def test_dressed_ricci_scalar_two_form_trace_is_three_r():
+    """The trace form of the same statement: `g^{mu nu} R_{G mu nu} = 3 R`."""
+    from gfe.derivatives import (
+        frw_exact_powerlaw,
+        ricci_exact,
+        ricci_scalar_exact,
+        riemann_exact,
+    )
+    from gfe.metric import covariant_form_metric
+
+    em = frw_exact_powerlaw(1.0, 1.5, 1.0)
+    pt = np.array([1.3, 0.0, 0.0, 0.0])
+    g = em.metric(pt)
+    g_inv = np.linalg.inv(g)
+    got = dressed_ricci_tensor(
+        {0: 1.0, 1: np.eye(4), 2: np.eye(6)},
+        ricci_exact(em, pt), riemann_exact(em, pt), g,
+    )
+    assert float(np.einsum("mn,mn->", g_inv, got)) == pytest.approx(
+        -3.0 * ricci_scalar_exact(em, pt) * -1.0, rel=1e-10)
+
+
+def test_dressed_ricci_one_form_alone_is_one_r():
+    """With `G_(2) = 0` only terms 1 and 2 survive, so the answer is `2 R`."""
     from gfe.derivatives import frw_exact_powerlaw, ricci_exact, riemann_exact
 
     em = frw_exact_powerlaw(1.0, 2 / 3.0, 1.0)
     pt = np.array([2.0, 0.0, 0.0, 0.0])
-    ricci = ricci_exact(em, pt)
-    riemann = riemann_exact(em, pt)
+    got = dressed_ricci_tensor({0: 1.0, 1: np.eye(4), 2: np.zeros((6, 6))},
+                               ricci_exact(em, pt), riemann_exact(em, pt))
+    assert np.allclose(got, 2.0 * ricci_exact(em, pt), atol=1e-12)
 
-    # G = I: scalar block 1, 1-form identity, 2-form identity (flattened).
-    blocks = {0: 1.0, 1: np.eye(4), 2: np.eye(6)}
-    got = dressed_ricci_tensor(blocks, ricci, riemann)
-    assert np.allclose(got, ricci, atol=1e-10)
+
+def test_dressed_ricci_requires_g_when_two_form_block_is_nonzero():
+    """Without `g` the covariant two-form block cannot be reconstructed."""
+    d = 4
+    with pytest.raises(ValueError, match="needs `g`"):
+        dressed_ricci_tensor({0: 1.0, 1: np.eye(d), 2: np.eye(6)},
+                             np.zeros((d, d)),
+                             np.random.default_rng(0).normal(size=(d, d, d, d)))
