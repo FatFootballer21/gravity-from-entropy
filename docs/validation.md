@@ -762,3 +762,107 @@ and a test disagree, the test is the likelier defect, and "Eq. (67) is
 index-inconsistent" should never have been written before the `einsum` labels
 were checked.
 
+
+## G. The matter sector
+
+### G.1 What was wrong with the first attempt
+
+Rung 3 step 2 (E.3) tried to put a perfect fluid into the Lagrangian as
+`rho ~ (Na^3)^{-(1+w)}`. That makes dust exactly independent of the lapse, so
+`C = L - H L_H - Hdot L_Hdot` cannot see it, while GR demands
+`3H^2 = 8 pi G rho != 0`. The failure was the ansatz, not the theory. A fluid in
+a Lagrangian needs five Schutz potentials.
+
+### G.2 Matter plays two separate roles
+
+| role | where it enters | what it needs |
+|---|---|---|
+| **dressing** | `u_k = beta R_k - alpha M_k`, hence `Theta`, `R_G`, `Lambda_G`, `D_mu_nu` | `matter_blocks` (the `M_(n)`) |
+| **source** | `-kappa T_mu_nu` on the RHS of [P1] Eq. (66) | `scalar_stress_energy` (the `T_mu_nu`) |
+
+Both come from the same field. The content used is a **massless, minimally
+coupled real scalar**: `m^2 = 0` is the convention-free case, because then
+`V = 0`, `M_(0) = 0`, `M_(1) = d phi (x) d phi`, `M_(2) = 0`, and no potential
+normalisation has to be guessed. `matter_blocks` for this case is already
+verified against [P1] Eq. 20 and [2611.09737] Eq. 14.
+
+### G.3 The stress tensor, and the identity behind conservation
+
+    T_mu_nu = d_mu phi d_nu phi - (1/2) g_mu_nu [ (d phi)^2 + 2V ]
+
+`(d phi)^2 = g^{rho sigma} d_rho phi d_sigma phi`, mostly-plus signature. The
+off-shell identity was **derived with sympy before being implemented**, not
+guessed:
+
+    div_mu T^{mu nu} = - ( box phi - V'(phi) ) d^nu phi
+
+so conservation is equivalent to the scalar equation of motion, with the sign
+`-1` fixed by the derivation.
+
+Known answers checked (all in `tests/test_matter.py`):
+
+| check | result |
+|---|---|
+| constant field, `m^2 = 0` | `T = 0` exactly |
+| FRW `T_00` vs `rho = phi_dot^2/2 + V` | ratio 1.0000000000 |
+| FRW `T_ij / g_ij` vs `p = phi_dot^2/2 - V` | 1.0000000000 |
+| trace vs `-(d phi)^2 - 4V` | 0.8100000000 vs 0.8100000000 |
+| `div T = 0` on `phi = -C/t`, `a = t^(2/3)` (exact EOM solution) | `< 1e-6` |
+
+### G.4 kappa is alpha/(2 beta), and a GR solution pins it
+
+The tempting check -- compare `einstein_residual(..., kappa=k)` with
+`3G - k T` -- is **vacuous**. `einstein_residual` subtracts `kappa T` by
+construction, so the comparison is an algebraic identity for *any* kappa. The
+first version of this check did exactly that and reported a ratio of 1.0000 for
+both `24 pi G` and `48 pi G`. It could not have failed.
+
+The real test is a case whose answer is known independently: **a GR solution must
+satisfy `E_00 = 0`**, and it does so for exactly one kappa. Take
+`a = t^(2/3)` with a massless scalar. On that background `phi_dot ~ a^-3 = t^-2`
+solves the massless Klein-Gordon equation exactly, and choosing
+`phi_dot^2 = 3H^2/(4 pi G)` makes the configuration solve the GR Friedmann
+equation too.
+
+    a = t^(2/3), t = 2:   H = 1/3,  3H^2 = 0.333333333
+                          rho = phi_dot^2/2 = 0.013262912
+                          8 pi G rho = 0.333333333        (GR: equal)
+
+    kappa making E_00 = 0:   3 G_00 / T_00 = 75.398224
+                             alpha/(2 beta) = 24 pi G = 75.398224   <-- match
+                             alpha/(beta)   = 48 pi G = 150.796447
+
+| beta | `E_00` at `kappa = 24 pi G` | `E_00` at `kappa = 48 pi G` |
+|---|---|---|
+| 1e-2 | 6.312237e-03 | -9.936878e-01 |
+| 1e-3 | 6.309284e-04 | -9.993691e-01 |
+| 1e-4 | 6.308989e-05 | -9.999369e-01 |
+| 1e-5 | 6.308960e-06 | -9.999937e-01 |
+
+`kappa = 24 pi G` converges to zero linearly in beta; `kappa = 48 pi G` misses by
+`-1.0`. A factor-2 error is loud, so the passing test is not vacuous.
+
+**This is the second, independent confirmation of the factor 3** from F.4e, now
+from the matter side rather than the geometry. `3 G_00 = kappa T_00` with
+`kappa = alpha/(2 beta)` gives `G_00 = alpha/(6 beta) T_00`, i.e.
+`kappa_GR = alpha/(6 beta)`, which is open item 0's result. The relation
+`alpha/(2 beta) = 24 pi G` here and `alpha/(6 beta) = 8 pi G` there are the same
+statement.
+
+### G.5 `lambda_G_from_blocks`
+
+`gfe.forms.lambda_G` expects COVARIANT blocks (it forms `G_(n) g_(n)^{-1}`) but
+`theta_jets` returns MIXED ones, so passing them directly double-counts the
+metric and produces a spurious negative eigenvalue. Since `g G_mixed g^{-1}` is
+similar to `G_mixed` the spectra agree, so `lambda_G_from_blocks` takes the mixed
+blocks and uses their eigenvalues directly. Known answers: `G = I` gives exactly
+0, and a single eigenvalue matches `(lam - 1 - ln lam)/(2 beta)` to 1e-13.
+
+### G.6 Next
+
+The source is validated at `beta -> 0`. Not yet done:
+
+1. the `M_(n)` blocks as *jets*, so that matter enters the dressing at finite
+   beta and `D_tensor_terms` sees its derivatives;
+2. the off-shell `(ij)` equation, and the on-shell `Hdot(H)` solve;
+3. `w_eff` and `w_Lambda` from `rho_Lambda = Lambda_G/kappa`, `-rho_Lambda_dot = 3H(rho_Lambda + p_Lambda)`.

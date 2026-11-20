@@ -70,6 +70,8 @@ __all__ = [
     "dressed_current",
     "dressed_current_rank_one",
     "matter_equation_splitting",
+    "scalar_stress_energy",
+    "scalar_euler_lagrange",
 ]
 
 
@@ -239,6 +241,104 @@ def matter_blocks(
     M1 = np.outer(np.conj(one_form), one_form)
     M2 = np.einsum("mn,rs->mnrs", np.conj(two_form), two_form)
     return {0: M0, 1: M1, 2: M2}
+
+
+def scalar_stress_energy(
+    g: np.ndarray,
+    grad_phi: np.ndarray,
+    phi: float = 0.0,
+    m_sq: float = 0.0,
+    V=None,
+) -> np.ndarray:
+    """T_{mu nu} for a minimally coupled real scalar: the RHS source of [P1] Eq. (66).
+
+        T_{mu nu} = d_mu phi d_nu phi - (1/2) g_{mu nu} [ (d phi)^2 + 2 V(phi) ]
+
+    with `(d phi)^2 = g^{rho sigma} d_rho phi d_sigma phi`. `grad_phi` is the
+    *covariant* gradient, which for a scalar equals the partial derivative.
+
+    This is the source term only. The same field also enters the G-field through
+    `matter_blocks` (the `-alpha M_k` in `u_k = beta R_k - alpha M_k`); the two
+    roles are separate and both are needed. Do not model the matter as a fluid
+    with `rho ~ (Na^3)^{-(1+w)}`: doing that inside the Lagrangian makes dust
+    independent of the lapse and breaks the constraint (docs/validation.md E.3).
+    A fluid needs the Schutz formalism.
+
+    Parameters
+    ----------
+    g : (d, d) metric, mostly-plus signature (g_00 < 0).
+    grad_phi : (d,) covariant gradient of the scalar.
+    phi : scalar value, used only when `V` is None.
+    m_sq : mass squared; default 0. `V = (1/2) m^2 phi^2` when `V` is None.
+        **`m_sq = 0` is the convention-free case**: then `V = 0`, the scalar
+        blocks are `M_(0) = 0`, `M_(1) = d phi (x) d phi`, `M_(2) = 0`, and no
+        potential normalisation has to be guessed.
+    V : optional callable, `V(phi) -> float`, overriding `m_sq`.
+
+    Returns
+    -------
+    (d, d) float array.
+
+    Known-answer checks (tests/test_matter.py)
+    ------------------------------------------
+    * constant field with `m_sq = 0` gives exactly `T = 0`;
+    * on FRW, `T_00 = rho = phi_dot^2/2 + V` and `T_ij = p g_ij` with
+      `p = phi_dot^2/2 - V`;
+    * `g^{mu nu} T_{mu nu} = -(d phi)^2 - 4 V`;
+    * `div_mu T^{mu nu} = -(box phi - V') d^nu phi`, the off-shell identity that
+      makes conservation equivalent to the scalar equation of motion.
+    """
+    g = np.asarray(g, dtype=float)
+    grad_phi = np.asarray(grad_phi, dtype=float)
+    if V is None:
+        V_value = 0.5 * float(m_sq) * float(phi) ** 2
+    else:
+        V_value = float(V(phi))
+    g_inv = np.linalg.inv(g)
+    d_phi_sq = float(np.einsum("mn,m,n->", g_inv, grad_phi, grad_phi))
+    return np.outer(grad_phi, grad_phi) - 0.5 * g * (d_phi_sq + 2.0 * V_value)
+
+
+def scalar_euler_lagrange(em, coords, phi_of, m_sq: float = 0.0):
+    """`box phi - V'(phi)` for a scalar defined by `phi_of(coords)`.
+
+    Returns `(box_phi, V_prime)`. Conservation of `scalar_stress_energy` is
+    `div_mu T^{mu nu} = -(box phi - V') d^nu phi`, so this is the quantity whose
+    vanishing makes the source conserved.
+    """
+    from .derivatives import christoffel_exact
+
+    coords = np.asarray(coords, dtype=float)
+    d = coords.shape[0]
+    gamma, _dgamma = christoffel_exact(em, coords)
+    g_inv = np.linalg.inv(em.metric(coords))
+
+    # Hessian of the scalar by central differences, plus the exact gradient.
+    h = 1e-4
+    hess = np.zeros((d, d), dtype=float)
+    for i in range(d):
+        for j in range(d):
+            ei = np.zeros(d); ei[i] = h
+            ej = np.zeros(d); ej[j] = h
+            hess[i, j] = (
+                phi_of(coords + ei + ej) - phi_of(coords + ei - ej)
+                - phi_of(coords - ei + ej) + phi_of(coords - ei - ej)
+            ) / (4.0 * h * h)
+
+    grad = np.zeros(d, dtype=float)
+    for i in range(d):
+        ei = np.zeros(d); ei[i] = h
+        grad[i] = (phi_of(coords + ei) - phi_of(coords - ei)) / (2.0 * h)
+
+    box = float(
+        np.einsum("ij,ij->", g_inv, hess)
+        - sum(
+            g_inv[i, j] * sum(gamma[k, i, j] * grad[k] for k in range(d))
+            for i in range(d)
+            for j in range(d)
+        )
+    )
+    return box, 2.0 * float(m_sq) * float(phi_of(coords))
 
 
 def _raise_1form(J: np.ndarray, g_inv: np.ndarray) -> np.ndarray:

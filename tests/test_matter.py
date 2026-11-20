@@ -21,6 +21,7 @@ from gfe.matter import (
     theta_sectors,
     warmup_induced_metric,
 )
+from gfe.derivatives import frw_exact_powerlaw
 from gfe.metric import form_metric_n, inverse_metric
 
 
@@ -389,3 +390,261 @@ def test_raised_index_theta1_holds_for_random_lorentzian_metrics():
         assert abs(L_lower - closed_form) > 1e-3
         checked += 1
     assert checked >= 4
+
+
+# --------------------------------------------------------------------------
+# The matter SECTOR: source term, and the GR-solution known answer
+# --------------------------------------------------------------------------
+#
+# Method note. The first version of this check compared
+#     einstein_residual(..., kappa=k)   against   3G - k T
+# and reported a ratio of 1.0000 for BOTH kappa = 24 pi G and 48 pi G. That is
+# because einstein_residual subtracts kappa T by construction, so the comparison
+# is an algebraic identity that holds for ANY kappa: it can never fail and
+# therefore tests nothing. The discriminator has to be a case whose answer is
+# known independently, which is what is used below: a GR solution must satisfy
+# E_00 = 0, and it does so for exactly one kappa.
+
+
+def _gr_massless_scalar_inputs(t: float = 2.0, n: float = 2.0 / 3.0, G_N: float = 1.0):
+    """A GR solution: a = t^n with a massless scalar, 3H^2 = 4 pi G phi_dot^2.
+
+    On a = t^(2/3), phi_dot proportional to a^-3 = t^-2 solves the Klein-Gordon
+    equation exactly, so this configuration solves both the Friedmann equation
+    and the scalar EOM in plain GR.
+    """
+    from gfe.derivatives import ricci_exact, ricci_scalar_exact, riemann_exact
+    from gfe.jet import curvature_jet
+    from gfe.matter import scalar_stress_energy
+
+    em = frw_exact_powerlaw(1.0, n, 1.0)
+    coords = np.array([t, 0.0, 0.0, 0.0])
+    H = n / t
+    phi_dot = np.sqrt(3.0 * H * H / (4.0 * np.pi * G_N))
+    g = curvature_jet(em, coords)["g"].f
+    T = scalar_stress_energy(g, np.array([phi_dot, 0.0, 0.0, 0.0]))
+    return dict(
+        em=em, coords=coords, g=g, H=H, T=T,
+        ricci=ricci_exact(em, coords),
+        riemann=riemann_exact(em, coords),
+        ricci_scalar=ricci_scalar_exact(em, coords),
+    )
+
+
+def _blocks(em, coords, alpha, beta):
+    from gfe.jet import _jet_matrix, constant, curvature_jet, inv, theta_jets
+
+    d = 4
+    zero_matter = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
+    }
+    theta = theta_jets(curvature_jet(em, coords), zero_matter, alpha, beta)
+    return {
+        0: float((constant(1.0, d) / theta[0]).f),
+        1: inv(theta[1]).f,
+        2: inv(theta[2]).f,
+    }
+
+
+def test_scalar_stress_energy_vanishes_for_constant_field():
+    """KNOWN ANSWER: a constant scalar with m^2 = 0 has no stress energy."""
+    from gfe.matter import scalar_stress_energy
+
+    g = np.diag([-1.0, 1.0, 1.0, 1.0])
+    T = scalar_stress_energy(g, np.zeros(4), phi=3.7)
+    assert np.allclose(T, 0.0, atol=1e-15)
+
+
+def test_scalar_stress_energy_reproduces_frw_rho_pressure_and_trace():
+    """KNOWN ANSWER on FRW: T_00 = rho, T_ij = p g_ij, trace = -(d phi)^2 - 4V."""
+    from gfe.matter import scalar_stress_energy
+
+    em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+    coords = np.array([2.0, 0.0, 0.0, 0.0])
+    g = em.metric(coords)
+    g_inv = np.linalg.inv(g)
+    phi_dot, V = 0.9, 0.0
+    T = scalar_stress_energy(g, np.array([phi_dot, 0.0, 0.0, 0.0]))
+
+    rho = 0.5 * phi_dot**2 + V
+    p = 0.5 * phi_dot**2 - V
+    assert T[0, 0] == pytest.approx(rho, rel=1e-14)
+    for i in (1, 2, 3):
+        assert T[i, i] / g[i, i] == pytest.approx(p, rel=1e-14)
+    where = -(g_inv[0, 0] * phi_dot**2)
+    assert float(np.einsum("mn,mn->", g_inv, T)) == pytest.approx(
+        where - 4.0 * V, rel=1e-13
+    )
+
+
+def test_scalar_stress_energy_is_conserved_on_shell():
+    """KNOWN ANSWER: if phi solves its EOM, div T = 0.
+
+    On a = t^(2/3), phi_dot ~ a^-3 = t^-2 gives phi = -C/t, which solves the
+    massless Klein-Gordon equation exactly. The divergence is then identically
+    zero, so any nonzero value is finite-difference error rather than physics.
+    """
+    from gfe.derivatives import christoffel_exact
+    from gfe.matter import scalar_stress_energy
+
+    em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+    C = 1.0
+
+    def phi_of(coords):
+        return -C / coords[0]
+
+    def T_of(coords):
+        g = em.metric(coords)
+        grad = np.array([C / coords[0] ** 2, 0.0, 0.0, 0.0])
+        return scalar_stress_energy(g, grad)
+
+    t0, h = 2.0, 2e-4
+    coords = np.array([t0, 0.0, 0.0, 0.0])
+    g = em.metric(coords)
+    g_inv = np.linalg.inv(g)
+    gamma, _dgamma = christoffel_exact(em, coords)
+    T_up = np.einsum("ma,nb,ab->mn", g_inv, g_inv, T_of(coords))
+
+    dt = np.zeros(4); dt[0] = h
+    dT = (T_of(coords + dt) - T_of(coords - dt)) / (2.0 * h)
+
+    div = np.zeros(4)
+    for nu in range(4):
+        total = dT[0, nu]
+        for mu in range(4):
+            total += sum(gamma[mu, mu, k] * T_up[k, nu] for k in range(4))
+            total += sum(gamma[nu, mu, k] * T_up[mu, k] for k in range(4))
+        div[nu] = total
+    assert np.max(np.abs(div)) < 1e-6
+
+
+def test_kappa_measured_on_a_gr_solution_is_24_pi_g():
+    """KNOWN ANSWER, and it pins kappa: on a GR solution 3 G_00 / T_00 = 24 pi G.
+
+    This is a *measurement*, not an assumption: the geometry side is computed
+    from the GQRE machinery with no T at all, and T_00 comes from the scalar
+    stress tensor. Their ratio has to reproduce alpha/(2 beta) = 24 pi G, and it
+    is a different quantity from alpha/(6 beta) = 8 pi G: 3 G_00 = kappa T_00
+    with G_00 = 3H^2, so kappa = 9H^2/rho, and 8 pi G rho = 3H^2 gives
+    kappa = 24 pi G.
+    """
+    from gfe.forms import lambda_G_from_blocks
+    from gfe.variations import D_tensor_terms, einstein_residual, second_derivs_from_theta_jets
+
+    G_N = 1.0
+    data = _gr_massless_scalar_inputs(G_N=G_N)
+    beta = 1e-6
+    alpha = 48.0 * np.pi * G_N * beta
+    blocks = _blocks(data["em"], data["coords"], alpha, beta)
+    # geometry only (T absent) -- the pure GQRE side
+    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+
+    d = 4
+    zero_matter = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
+    }
+    theta = theta_jets(curvature_jet(data["em"], data["coords"]), zero_matter, alpha, beta)
+    sd = second_derivs_from_theta_jets(data["em"], data["coords"], theta)
+    D, _ = D_tensor_terms(blocks, sd, data["g"])
+    LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
+    geom = einstein_residual(blocks, data["g"], data["ricci"], data["ricci_scalar"],
+                             data["riemann"], LG, D=D)[0, 0]
+
+    kappa_measured = geom / data["T"][0, 0]
+    assert kappa_measured == pytest.approx(24.0 * np.pi * G_N, rel=1e-4)
+
+
+def test_gr_solution_is_a_solution_at_small_beta():
+    """KNOWN ANSWER: a GR solution has E_00 = 0, approaching it linearly in beta.
+
+    If this passes only because the residual is small for any source, the
+    companion test below rejects the wrong kappa by an O(1) amount, so the pair
+    is not vacuous.
+    """
+    from gfe.forms import lambda_G_from_blocks
+    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+    from gfe.variations import D_tensor_terms, einstein_residual, second_derivs_from_theta_jets
+
+    G_N = 1.0
+    data = _gr_massless_scalar_inputs(G_N=G_N)
+    residuals = []
+    for beta in (1e-2, 1e-3, 1e-4):
+        alpha = 48.0 * np.pi * G_N * beta
+        blocks = _blocks(data["em"], data["coords"], alpha, beta)
+        d = 4
+        theta = theta_jets(
+            curvature_jet(data["em"], data["coords"]),
+            {0: constant(0.0, d),
+             1: _jet_matrix(np.zeros((d, d)), d),
+             2: _jet_matrix(np.zeros((d, d, d, d)), d)},
+            alpha, beta,
+        )
+        sd = second_derivs_from_theta_jets(data["em"], data["coords"], theta)
+        D, _ = D_tensor_terms(blocks, sd, data["g"])
+        LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
+        E = einstein_residual(blocks, data["g"], data["ricci"], data["ricci_scalar"],
+                              data["riemann"], LG, D=D, T=data["T"],
+                              kappa=24.0 * np.pi * G_N)
+        residuals.append(abs(E[0, 0]))
+
+    assert residuals[-1] < 1e-4
+    # linear in beta, not merely small
+    assert residuals[1] / residuals[0] == pytest.approx(0.1, rel=0.05)
+    assert residuals[2] / residuals[1] == pytest.approx(0.1, rel=0.05)
+
+
+def test_wrong_kappa_is_rejected_by_an_order_one_amount():
+    """alpha/beta instead of alpha/(2 beta) misses E_00 by -1, not by a rounding.
+
+    Without this, the previous test could pass on a residual that is small for
+    trivial reasons. A factor-2 error in kappa must be loud.
+    """
+    from gfe.forms import lambda_G_from_blocks
+    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+    from gfe.variations import D_tensor_terms, einstein_residual, second_derivs_from_theta_jets
+
+    G_N = 1.0
+    data = _gr_massless_scalar_inputs(G_N=G_N)
+    beta = 1e-4
+    alpha = 48.0 * np.pi * G_N * beta
+    blocks = _blocks(data["em"], data["coords"], alpha, beta)
+    d = 4
+    theta = theta_jets(
+        curvature_jet(data["em"], data["coords"]),
+        {0: constant(0.0, d),
+         1: _jet_matrix(np.zeros((d, d)), d),
+         2: _jet_matrix(np.zeros((d, d, d, d)), d)},
+        alpha, beta,
+    )
+    sd = second_derivs_from_theta_jets(data["em"], data["coords"], theta)
+    D, _ = D_tensor_terms(blocks, sd, data["g"])
+    LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
+    E_wrong = einstein_residual(blocks, data["g"], data["ricci"], data["ricci_scalar"],
+                                data["riemann"], LG, D=D, T=data["T"],
+                                kappa=48.0 * np.pi * G_N)[0, 0]
+    assert E_wrong == pytest.approx(-1.0, abs=1e-3)
+
+
+def test_lambda_G_from_blocks_known_answers():
+    """G = I gives Lambda_G = 0 exactly; a single eigenvalue matches the closed form."""
+    from gfe.forms import lambda_G_from_blocks
+
+    for beta in (1e-2, 1.0):
+        assert lambda_G_from_blocks(1.0, np.eye(4), np.eye(6), beta) == pytest.approx(0.0, abs=1e-14)
+
+    lam, beta = 1.2, 0.5
+    assert lambda_G_from_blocks(lam, np.eye(4), np.eye(6), beta) == pytest.approx(
+        (lam - 1.0 - np.log(lam)) / (2.0 * beta), rel=1e-13
+    )
+
+
+def test_lambda_G_from_blocks_rejects_non_positive_eigenvalue():
+    from gfe.forms import lambda_G_from_blocks
+
+    G1 = np.diag([1.0, 1.0, 1.0, -0.5])
+    with pytest.raises(ValueError, match="non-positive eigenvalue"):
+        lambda_G_from_blocks(1.0, G1, np.eye(6), 1e-3)

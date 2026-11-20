@@ -41,6 +41,8 @@ __all__ = [
     "cross_entropy",
     "entropy",
     "gqre_lagrangian",
+    "lambda_G",
+    "lambda_G_from_blocks",
 ]
 
 # Eigenvalues are clipped here before taking logs. In the physical regime
@@ -263,6 +265,53 @@ def gqre_lagrangian_logdet(
     N2 = matrix_N(g, g_inv, G2, 2)
     L -= float(np.sum(_checked_logs(eigenvalues(N2), " n=2")))
     return L
+
+
+def lambda_G_from_blocks(G0, G1, G2, beta: float) -> float:
+    """`Lambda_G = (1/2beta) Tr_F(G - I - ln G)` from MIXED blocks directly.
+
+    Use this when the blocks come from `gfe.jet.theta_jets` / `gfield_constraint`,
+    which return the MIXED operator `G g^{-1}`. `lambda_G` expects COVARIANT
+    blocks because it forms `G_(n) g_(n)^{-1}` itself, so feeding it mixed blocks
+    double-counts the metric and produces a spurious negative eigenvalue (seen as
+    `-0.998` in the time slot). Since `g G_mixed g^{-1}` is similar to `G_mixed`,
+    the eigenvalue spectra agree, so the mixed eigenvalues are the right input.
+
+    Parameters
+    ----------
+    G0 : scalar block (or a 1x1 array).
+    G1 : (d, d) mixed block.
+    G2 : flattened mixed 2-form operator, the `m x m` block from `theta_jets`
+        (or a `(d,d,d,d)` array, which is flattened here).
+
+    Raises
+    ------
+    ValueError
+        If any eigenvalue is non-positive. This is a physical admissibility
+        condition (P1 Eq. 2), so it is raised rather than silently clipped.
+    """
+    G0 = float(np.asarray(G0, dtype=float).reshape(()))
+    G1 = np.asarray(G1, dtype=float)
+    G2 = np.asarray(G2, dtype=float)
+    d = G1.shape[0]
+    if G2.ndim == 4:
+        from .variations import _unflatten_2form_block  # noqa: F401  (documented inverse)
+
+        from .forms import bivector_basis as _bb
+
+        basis = _bb(d)
+        G2 = np.array([[2.0 * G2[mu, nu, rho, sig] for (rho, sig) in basis]
+                       for (mu, nu) in basis], dtype=float)
+
+    lam = np.concatenate(
+        [[G0], np.linalg.eigvals(G1).real, np.linalg.eigvals(G2).real]
+    )
+    if np.any(lam <= EIG_TOL):
+        raise ValueError(
+            f"non-positive eigenvalue lambda={lam.min():.6g} in the mixed G blocks; "
+            "G must be positive definite (P1 Eq. 2)."
+        )
+    return float(np.sum(lam - 1.0 - np.log(lam))) / (2.0 * beta)
 
 
 def lambda_G(g: np.ndarray, g_inv: np.ndarray, G0, G1, G2, beta: float) -> float:
