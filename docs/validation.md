@@ -1484,3 +1484,89 @@ trace, `Λ_G`, `D`, and the divergence operator — is correct on a curved backg
 with a nonzero cosmological term. The residual therefore appears only where `𝒢` is
 **not** covariantly constant, which points at how `D` treats a varying `𝒢` rather
 than at the assembly. That narrows I.5/I.9 rather than widening them.
+
+### I.11 Eq. (68) verified term-by-term on a curved background with a VARYING field
+
+Every known answer before this one was blind in some direction, and between them
+they were blind precisely where the residual lives:
+
+| known answer | what it cannot see |
+|---|---|
+| flat space | no connection at all; `D = 0` for the trivial reason |
+| `T = g₍₂₎ ⇒ ∇∇T = 0` | blind **by construction** — every contraction of a covariantly constant tensor vanishes, so it passed while `term5`/`term6` were missing a metric factor |
+| physical `Θ` on de Sitter | `D = 0` again because `Θ` is covariantly constant |
+
+So the missing case is: **curved background, non-constant field**. That is now
+`tests/eq68_symbolic.py` + `tests/test_eq68_curved_varying.py`. de Sitter at
+`H = 0.6`, an arbitrary sparse perturbation carrying all index positions, and all
+eight terms computed twice — once by the library from exact jets, once by
+differentiating the explicit perturbation in sympy.
+
+| term | library | symbolic | \|diff\| |
+|---|---|---|---|
+| `hess_G0` | `2.600000e-01` | `2.600000e-01` | `3.5e-18` |
+| `box_G0` | `4.472000e-01` | `4.472000e-01` | `0.0` |
+| `div2_G1` | `2.139036e+00` | `2.139036e+00` | `5.6e-17` |
+| `box_G1` | `9.308589e-01` | `9.308589e-01` | `2.2e-16` |
+| `divdiv_G1` | `3.618645e-01` | `3.618645e-01` | `0.0` |
+| `term5` | `3.613660e+00` | `3.613660e+00` | `8.9e-16` |
+| `term6` | `3.613660e+00` | `3.613660e+00` | `1.3e-15` |
+| `commutator_G2` | `1.0e-16` | `0.0` | `1.0e-16` |
+
+**Worst disagreement `1.3e-15`.** The implementation is a faithful transcription of
+the printed equation, including on the class of inputs where the divergence
+residual appears.
+
+The reference validates itself first: `covariant_derivative_commutators_match_riemann`
+checks `dcov` against `[∇_a,∇_b]T` for a **vector**, a **covector** and a **mixed**
+tensor (`3.3e-16`, `1.1e-16`, `6.9e-18`). That check earned its place immediately —
+see H.1 in I.12 below.
+
+**Performance note.** The first version of this reference never finished: it
+called the 4-tensor second covariant derivative *inside* the innermost loops, so
+`term5` recomputed a 256-component symbolic derivative 4096 times instead of 16,
+and it applied `sp.simplify` per component — the exact trap
+`scripts/gen_background_derivs.py` documents. Fixed by memoising per `(a,b)`,
+using `expand`, and **substituting the constants before differentiating**:
+**over 30 minutes → 3.3 s**, and it now ships in the test suite.
+
+### I.12 Ninth self-inflicted bug, and closure of the `Θ` vs `𝒢` lead
+
+**The bug was in the arbiter, again.** My symbolic `dcov` used
+`Γ^λ_{a,slot}` for **upper** slots, where the connection's first index must be the
+slot's own value: `Γ^{slot}_{aλ}`. Lower slots were correct, so the scalar, the
+covector and the fully covariant 4-tensor all agreed while the mixed tensor was
+off by `0.43` — which looked exactly like a library bug in sector 1. It was not.
+**Audit the arbiter before believing the disagreement**; this is now the fourth
+time that rule has paid.
+
+**The `Θ` vs `𝒢` lead is closed.** `𝒢 = Θ⁻¹ = 2·I − Θ + O(β²)`, and every term of
+Eq. (68) is a second covariant derivative, so `D` is **linear** in the field and
+annihilates the covariantly constant background. Hence
+
+    D(𝒢) = −D(Θ)   exactly
+
+Measured on FRW power law at β = 1e-2: `max|D(Θ)| = 1.236589e-02`,
+`max|D(2I−Θ)| = 1.236589e-02`, `max|D(𝒢) + D(Θ)| = 1.4e-16`. So the choice of
+field **cannot** reduce `|∇·LHS|` — it flips the sign and leaves the magnitude
+unchanged. The earlier apparent 3× improvement was an artifact of that
+experiment's construction. Pinned by
+`test_D_is_linear_in_the_field_so_g_vs_theta_only_flips_the_sign`.
+
+**Where that leaves `∇·LHS ≠ 0`.** Every component of the calculation is now
+independently verified:
+
+| piece | evidence |
+|---|---|
+| derivative layer | FD arbiter (`1.6e-11`), commutator identities (`1e-16`) |
+| divergence operator | `∇·G_{μν} = 1.9e-11`; de Sitter control `6.6e-14` relative |
+| `R_G` / `Λ_G` bracket | divergence-free to `1e-9` (four orders below `∇·D`) |
+| all 8 terms of `D` | match the printed formulas to `1.3e-15`, on a curved background with a varying field |
+| choice of field | cannot matter — exact sign flip |
+| magnitude of the residual | not finite-difference error (two stencils agree to 8 digits; `h→0` limit nonzero) |
+
+So `∇·LHS ≠ 0` is **not an implementation defect**. It is a property of the
+printed equation as read — either the paper's `D_{μν}` as printed is not
+divergence-free in this form, or the conservation requires a term the printed
+equation does not contain. That is a statement about the theory, and it is carried
+forward as a caveat on rung 3 rather than chased as a bug.
