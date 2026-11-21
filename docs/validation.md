@@ -1419,3 +1419,68 @@ the `βR₂` term and a magnitude is sign-blind, so that entry cannot discrimina
 The FRW factor of 3 is suggestive but not conclusive, and this has **not** been
 adopted: it changes the physical input to `D`, so it needs its own known-answer
 test rather than a better-looking number.
+
+### I.10 How sure are we that `∇·LHS ≠ 0`, and the de Sitter known answer
+
+**The measurement is not finite-difference error.** This was the obvious way for
+`∇·LHS ≠ 0` to be my artifact, since the divergence is the one place in the
+pipeline that still uses finite differences. Tested three ways on FRW power law at
+β = 1e-2:
+
+| `h` | centred (2nd order) | 5-point (4th order) |
+|---|---|---|
+| `1e-2` | `2.28335163e-03` | `2.23146306e-03` |
+| `1e-3` | `2.23198987e-03` | `2.23147109e-03` |
+| `1e-4` | `2.23147628e-03` | `2.23147109e-03` |
+| `1e-5` | `2.23147115e-03` | `2.23147110e-03` |
+
+Two **independent stencils** agree to eight significant digits
+(`2.23147115e-03` vs `2.23147109e-03`), the truncated values converge as `h²`, and
+Richardson extrapolation gives `2.2314711e-03` from both. Supporting evidence:
+the same operator returns `9e-11` at β = 0, the residual is exactly linear in β
+over three decades, and it is localised — on Schwarzschild the `R_G`/`Λ_G`
+bracket is `1e-9` while `∇·D` is `2.4e-4` **measured with the same operator on the
+same pipeline**, which is a within-measurement control.
+
+So `∇·LHS ≠ 0` is a real property of the computed LHS. What stays open is whether
+it is a property of the *code* or of the printed *equation*.
+
+### de Sitter: shipped, with generated tables
+
+The generator now emits five backgrounds (`scripts/gen_background_derivs.py`), and
+`gfe.derivatives.desitter_exact(H, a0)` is the flat-slicing background
+`a = a0 exp(H t)` with generated Christoffel tables to third order and metric
+derivatives to fourth. Closed forms verified to `1e-16`:
+
+    R = 12H²    R_μν = 3H²g_μν    R_μνρσ = H²(g_μρg_νσ − g_μσg_νρ)    K = 24H⁴
+
+**Why it matters more than "another background".** Constant curvature makes
+`Θ₍ₙ₎` proportional to the default `n`-form metric, hence **covariantly constant**,
+and every term of Eq. (68) is a second covariant derivative of `Θ`. So
+
+    D_μν = 0 identically, at every β, with no approximation
+
+on a background that is **curved**, has `R = 12H² ≠ 0`, `Λ_G ≠ 0`, and a
+connection that varies from point to point. Measured:
+
+| β | `max|D|` |
+|---|---|
+| `1e-4` | `4.4e-19` |
+| `1e-2` | `7.7e-16` |
+| `5e-2` | `1.4e-15` |
+
+and `∇·LHS = 2.4e-12` against `|LHS| = 36.6`, i.e. relative `6.6e-14`. Both are
+now permanent checks (`tests/test_desitter.py`, audit section G), the divergence
+one having stopped printing `[SKIP]` for this background.
+
+This is the strongest known-answer test in the repo, because the alternatives are
+blind: flat space gives `D = 0` for the trivial reason and exercises no connection,
+while the `T = g₍₂₎ ⇒ ∇∇T = 0` check is blind **by construction** — every
+contraction of a covariantly constant tensor vanishes, right or wrong, which is why
+it passed while `term5`/`term6` were missing a metric factor.
+
+**What it implies for the open residual.** The whole LHS assembly — `R_G`, its
+trace, `Λ_G`, `D`, and the divergence operator — is correct on a curved background
+with a nonzero cosmological term. The residual therefore appears only where `𝒢` is
+**not** covariantly constant, which points at how `D` treats a varying `𝒢` rather
+than at the assembly. That narrows I.5/I.9 rather than widening them.

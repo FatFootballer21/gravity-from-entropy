@@ -97,7 +97,29 @@ def _frw_powerlaw():
     )
 
 
-BACKGROUNDS = (_flat, _schwarzschild, _frw_linear, _frw_powerlaw)
+def _desitter():
+    """de Sitter in flat slicing, a(t) = a0 exp(H t).
+
+    Worth generating in its own right, not just as another FRW: on de Sitter the
+    curvature is CONSTANT, so Theta_(n) is proportional to the default n-form
+    metric and is therefore covariantly constant. That makes D_{mu nu} vanish
+    IDENTICALLY at every beta -- a closed-form known answer on a CURVED
+    background, which flat space cannot provide and which the
+    ``T = g_(2) => nabla nabla T = 0`` check only partly covers.
+    """
+    t, x, y, z = sp.symbols("t x y z", real=True)
+    a0 = sp.Symbol("a0", positive=True)
+    Hc = sp.Symbol("H", positive=True)
+    a = a0 * sp.exp(Hc * t)
+    return dict(
+        name="desitter",
+        coords=[t, x, y, z],
+        g=sp.diag(-1, a**2, a**2, a**2),
+        params=[a0, Hc],
+    )
+
+
+BACKGROUNDS = (_flat, _schwarzschild, _frw_linear, _frw_powerlaw, _desitter)
 
 
 def multi_indices(d: int, k: int):

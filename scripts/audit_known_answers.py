@@ -28,6 +28,7 @@ import numpy as np
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 
 from gfe.derivatives import (  # noqa: E402
+    desitter_exact,
     ExactMetric,
     christoffel_exact,
     flat_metric,
@@ -75,30 +76,16 @@ def header(title: str) -> None:
 
 
 def desitter_metric(H: float = 1.0, a0: float = 1.0) -> ExactMetric:
-    """de Sitter in flat slicing: a(t) = a0 exp(H t), exact to second order."""
+    """de Sitter in flat slicing.
 
-    def a_of(t: float) -> float:
-        return a0 * np.exp(H * t)
-
-    def metric(coords):
-        a = a_of(coords[0])
-        return np.diag([-1.0, a * a, a * a, a * a])
-
-    def dmetric(coords):
-        a = a_of(coords[0])
-        out = np.zeros((D, D, D))
-        for i in (1, 2, 3):
-            out[0, i, i] = 2.0 * H * a * a
-        return out
-
-    def ddmetric(coords):
-        a = a_of(coords[0])
-        out = np.zeros((D, D, D, D))
-        for i in (1, 2, 3):
-            out[0, 0, i, i] = 4.0 * H * H * a * a
-        return out
-
-    return ExactMetric(metric, dmetric, ddmetric, name=f"deSitter(H={H})")
+    Now the SHIPPED background with generated Christoffel tables, rather than a
+    local copy limited to second derivatives. Two things follow: sections C, E, F
+    and G stop printing [SKIP] for this background, and D_{munu} acquires a
+    closed-form known answer on a CURVED background -- it is identically zero,
+    because Theta_(n) is proportional to the default n-form metric and so is
+    covariantly constant.
+    """
+    return desitter_exact(H=H, a0=a0)
 
 
 BACKGROUNDS = [
@@ -534,7 +521,11 @@ def section_g() -> None:
     }
 
     for name, em, pt in BACKGROUNDS:
-        if name in ("flat", "de-sitter"):
+        # de Sitter is NOT skipped any more: it has a known answer too, namely
+        # zero, and it is the only one of these backgrounds that is both curved
+        # and has a specified value for D_munu. Flat is skipped only because it
+        # still has no generated tables.
+        if name == "flat":
             continue
         try:
             curvature_jet(em, pt)
@@ -575,6 +566,31 @@ def section_g() -> None:
         check("G", f"{name}  nabla.LHS = 0 (vacuum, beta={beta})",
               float(np.max(np.abs(div))) / scale, 1e-6,
               note=f"|LHS|max={np.max(np.abs(L)):.3e}", open_item=True)
+
+    # ------------------------------------------------------------------
+    # A closed-form known answer for D_munu itself, on a CURVED background.
+    #
+    # de Sitter has constant curvature, R_{munu} = 3H^2 g_{munu} and
+    # R_{munups} = H^2 (g_{mur}g_{nus} - g_{mus}g_{nur}), so Theta_(n) is
+    # proportional to the default n-form metric and therefore COVARIANTLY
+    # CONSTANT. Every term of Eq. (68) is a second covariant derivative of
+    # Theta, so D_{munu} must vanish IDENTICALLY, at every beta, with no
+    # approximation. This is the only term-by-term check of D on a curved
+    # background: flat space cannot give one (it has D = 0 too, but for the
+    # trivial reason) and the T = g_(2) check is blind to index structure
+    # because every contraction of a covariantly constant tensor vanishes.
+    # ------------------------------------------------------------------
+    from gfe.variations import D_tensor_terms, second_derivs_from_theta_jets
+
+    em_ds = desitter_metric(0.7)
+    pt_ds = np.array([0.3, 0.4, -0.2, 0.7])
+    for beta_ds in (1e-4, 1e-2, 5e-2):
+        curv = curvature_jet(em_ds, pt_ds)
+        theta = theta_jets(curv, zero_matter, alpha, beta_ds)
+        sd = second_derivs_from_theta_jets(em_ds, pt_ds, theta)
+        dten, _ = D_tensor_terms(None, sd, em_ds.metric(pt_ds))
+        check("G", f"de-sitter  D_munu = 0 exactly (curved, beta={beta_ds})",
+              float(np.max(np.abs(dten))), 1e-10)
 
 
 def main() -> int:

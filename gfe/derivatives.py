@@ -49,6 +49,7 @@ __all__ = [
     "flat_metric",
     "schwarzschild_exact",
     "frw_exact",
+    "desitter_exact",
     "frw_exact_powerlaw",
     "christoffel_exact",
     "dchristoffel_exact",
@@ -331,6 +332,61 @@ def schwarzschild_exact(Rs: float = 1.0) -> ExactMetric:
             ddddmetric=_fourth_from_table(schwarzschild_dddd, params),
         ),
         "schwarzschild",
+        params,
+    )
+
+
+# --------------------------------------------------------------------------
+# de Sitter
+# --------------------------------------------------------------------------
+
+
+def desitter_exact(H: float = 1.0, a0: float = 1.0) -> ExactMetric:
+    """de Sitter in flat slicing: a(t) = a0 exp(H t), exact derivatives.
+
+    Constant curvature: R_{munu} = 3H^2 g_{munu}, R = 12H^2, and the Riemann
+    tensor is H^2 (g_{mur}g_{nus} - g_{mus}g_{nur}). Two consequences are used as
+    known answers:
+
+    * Theta_(n) is proportional to the default n-form metric, hence COVARIANTLY
+      CONSTANT, hence D_{munu} = 0 identically at every beta. That is a
+      closed-form check on a curved background, which flat space cannot give.
+    * Lambda_G is the only nonzero contributor to the field equation, so the
+      LHS is purely algebraic and can be checked term by term.
+    """
+    d = 4
+
+    def a_of(t: float) -> float:
+        return a0 * np.exp(H * t)
+
+    def metric(coords):
+        a = a_of(coords[0])
+        return np.diag([-1.0, a * a, a * a, a * a])
+
+    def dmetric(coords):
+        a = a_of(coords[0])
+        out = np.zeros((d, d, d))
+        for i in (1, 2, 3):
+            out[0, i, i] = 2.0 * H * a * a
+        return out
+
+    def ddmetric(coords):
+        a = a_of(coords[0])
+        out = np.zeros((d, d, d, d))
+        for i in (1, 2, 3):
+            out[0, 0, i, i] = 4.0 * H * H * a * a
+        return out
+
+    from .backgrounds_derivs import desitter_ddd, desitter_dddd
+
+    params = [float(a0), float(H)]
+    return _attach_gamma_tables(
+        ExactMetric(
+            metric, dmetric, ddmetric, name=f"deSitter(a0={a0}, H={H})",
+            dddmetric=_third_from_table(desitter_ddd, params),
+            ddddmetric=_fourth_from_table(desitter_dddd, params),
+        ),
+        "desitter",
         params,
     )
 
