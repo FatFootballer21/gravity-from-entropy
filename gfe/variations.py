@@ -476,6 +476,16 @@ def D_tensor_terms(
 
     terms: dict[str, np.ndarray] = {}
 
+    # Eq. (68)'s first group, (nabla^rho nabla_rho g_{mu nu} - nabla_mu
+    # nabla_nu) G_(0), is to be read as the OPERATOR acting on G_(0):
+    #
+    #     g_{mu nu} Box G_(0) - nabla_mu nabla_nu G_(0)
+    #
+    # NOT as (Box g_{mu nu}) G_(0), which would vanish since Box g_{mu nu} = 0.
+    # The known answer settles it: for S = int sqrt(-g) f R the metric variation
+    # is f R_{mu nu} - nabla_mu nabla_nu f + g_{mu nu} Box f, so the trace part
+    # g_{mu nu} Box f MUST be there. Dropping it (a "fix" tried and reverted)
+    # removes physics, not a bug. See docs/validation.md I.8.
     terms["box_g_times_G0"] = need("box_G0") * g
     terms["hess_G0"] = -need("hess_G0")
     terms["div2_G1"] = -need("div2_G1")
@@ -1082,32 +1092,80 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     # first covariant derivatives, then second, then contract. Theta_(1) is a
     # (1,1) tensor, so both derivative levels act on it in that form.
     cov1_Th1 = [_cov_deriv_mixed_jet(Th1, gamma, a) for a in range(d)]
-    box_G1 = np.zeros((d, d), dtype=object)
-    div2_G1 = np.zeros((d, d), dtype=object)
-    divdiv1 = None
+    box_G1_mixed = np.zeros((d, d), dtype=object)
+    #   divdiv_G1 = nabla^rho nabla_eta [G_(1)]_(rho eta)
+    #
+    # With [G_(1)] mixed and the two lower indices in Eq. (68) obtained by
+    # lowering its single upper index, [G_(1)]_{rho eta} = g_{rho tau}
+    # [G_(1)]^tau{}_eta, so
+    #
+    #   g^{rho a} g^{eta b} nabla_a nabla_b (g_{rho tau} [G_(1)]^tau{}_eta)
+    #     = g^{eta b} nabla_a nabla_b [G_(1)]^a{}_eta
+    #
+    # i.e. ONLY THE SECOND SLOT is raised, by the OUTER derivative index, and the
+    # first slot is locked to the inner derivative index. The previous version
+    # raised BOTH slots (two metric factors), which is a different tensor -- and
+    # the sign of the difference is not accidental, since eta^{00} = -1. See
+    # docs/validation.md I.8.
+    divdiv1 = 0.0
     for rho in range(d):
         for sig in range(d):
             c2 = _cov_deriv_mixed_jet(cov1_Th1[rho], gamma, sig)
-            w = float(g_inv_jet.f[rho, sig])
             for mu in range(d):
                 for nu in range(d):
-                    box_G1[mu, nu] = _add_scaled(box_G1[mu, nu], _entry(c2, mu, nu), w)
-                    sym = 0.5 * (_entry(c2, mu, nu) + _entry(c2, nu, mu))
-                    div2_G1[mu, nu] = _add_scaled(div2_G1[mu, nu], sym, w)
-            for t in range(d):
-                for u in range(d):
-                    term = (
-                        float(g_inv_jet.f[rho, t]) * float(g_inv_jet.f[sig, u])
-                        * _entry(c2, t, u)
+                    box_G1_mixed[mu, nu] = _add_scaled(
+                        box_G1_mixed[mu, nu],
+                        _entry(c2, mu, nu),
+                        float(g_inv_jet.f[rho, sig]),
                     )
-                    divdiv1 = term if divdiv1 is None else divdiv1 + term
+            for eta in range(d):
+                divdiv1 += float(g_inv_jet.f[sig, eta]) * float(_entry(c2, rho, eta).f)
+
+    # ---- the two sector-1 terms Eq. (68) writes with COVARIANT slots --------
+    #
+    # On a FLAT background Gamma = 0 and nabla = d, so each term of Eq. (68) has
+    # a hand-computable value and the index structure can be checked exactly
+    # (scripts/audit_known_answers.py section J). That test says the code was
+    # right about divdiv_G1, term5 and term6, and wrong about these two.
+    #
+    # box_G1: the box above is Box[G_(1)] in MIXED form, Box G^tau{}_nu.
+    # Eq. (68) uses the COVARIANT [G_(1)]_{mu nu} = g_{mu tau} G^tau{}_nu and g
+    # is covariantly constant, so the lowering commutes with the box:
+    #
+    #     Box [G_(1)]_{mu nu} = g_{mu tau} (Box G^tau{}_nu)
+    #
+    # Dropping that factor is a SIGN ERROR in the time row, not a factor of O(1),
+    # because g_{00} = -1. Measured on flat space: code (-0.6, 1.8) against the
+    # paper's (+0.6, -1.8) in row 0.
+    box_G1 = np.asarray(g_jet.f, dtype=float) @ _jet_matrix_values(box_G1_mixed)
+
+    # div2_G1:  div2_G1_{nu mu} = nabla^rho nabla_nu [G_(1)]_(rho mu)
+    #
+    # This term has ONE FREE DERIVATIVE INDEX (nu), not two. It is also NOT the
+    # symmetrised box: writing [G_(1)]_{rho mu} = g_{rho tau}[G_(1)]^tau{}_mu and
+    # using nabla g = 0,
+    #
+    #     g^{rho a} nabla_a nabla_nu (g_{rho tau} [G_(1)]^tau{}_mu)
+    #         = nabla_a nabla_nu [G_(1)]^a{}_mu
+    #
+    # so the metric factor CANCELS and there is no slot symmetrisation. The
+    # previous version contracted BOTH derivative indices through g^{rho sig} and
+    # symmetrised the slots, which made it identically equal to box_G1 (measured
+    # difference 0.000e+00), collapsing Eq. (68)'s terms 2 and 3 into
+    # -Box + (1/2)Box = -(1/2)Box.
+    div2_G1 = np.zeros((d, d))
+    for nu in range(d):
+        for a in range(d):
+            c2 = _cov_deriv_mixed_jet(cov1_Th1[nu], gamma, a)   # nabla_a nabla_nu
+            for mu in range(d):
+                div2_G1[nu, mu] += _entry(c2, a, mu).f
 
     out = {
         "box_G0": box_G0,
         "hess_G0": hess_G0,
-        "div2_G1": _jet_matrix_values(div2_G1),
-        "box_G1": _jet_matrix_values(box_G1),
-        "divdiv_G1": float(divdiv1.f) if divdiv1 is not None else 0.0,
+        "div2_G1": div2_G1,
+        "box_G1": box_G1,
+        "divdiv_G1": divdiv1,
     }
 
     # --- sector 2 -------------------------------------------------------

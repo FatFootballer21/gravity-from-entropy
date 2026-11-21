@@ -1319,3 +1319,103 @@ number we can compute independently. Measured on FRW power law at β=1e-2 the
 mismatch is `4.217e-3`, which is the residual itself. Any re-derived `D_μν` can be
 accepted or rejected on that single number, on both a time-dependent and a static
 background.
+
+### I.8 The flat-space arbiter, three real sector-1 defects, and a retraction
+
+**Retraction first.** I.6 claimed `box_g_times_G0` was an extra term the paper does
+not contain, on the grounds that `□g_μν = 0` identically so Eq. (68)'s first group
+is just `−∇_μ∇_ν𝒢₀`. **That reasoning was wrong and the term must stay.** Eq.
+(68)'s first group is the *operator* acting on `𝒢₀`,
+
+    g_{μν}□𝒢₀ − ∇_μ∇_ν𝒢₀
+
+and the known answer settles it: for `S = ∫√−g f R` the metric variation is
+`fR_μν − ∇_μ∇_νf + g_μν□f`, so the trace part is required. Two tests
+(`test_D_tensor_scalar_sector_on_flat_space`,
+`test_D_tensor_term_content_matches_eq68`) had encoded exactly this and were right;
+I had "fixed" them. Both are restored and pass. **This is the seventh time a
+finding about the theory was an artifact of my own method** — and unlike the
+others, the known answer was a textbook identity I already knew.
+
+**A new arbiter: flat space.** On a flat background `Γ = 0`, so `∇ = ∂` and every
+term of Eq. (68) is an ordinary partial-derivative expression with explicit metric
+factors. That removes the two weaknesses of the previous closed-form checks:
+
+* nothing can cancel "because the background is symmetric" — the old
+  `T = g₍₂₎ ⇒ ∇∇T = 0` test passed for *any* contraction and was therefore blind
+  to index-structure errors;
+* `g = diag(−1,1,1,1)`, so a missing `g_{μτ}` is a **sign** error in the time row,
+  not an O(1) rescaling that can hide inside a tolerance.
+
+`tests/test_eq68_flat_space.py` now checks all eight terms against hand-derived
+formulas on generic random quadratic tensors, with an anti-degeneracy guard
+(`div2_G1 ≠ box_G1`) and a non-vacuity guard.
+
+**Three genuine defects it found, all in sector 1, all one family — a slot
+treated as though it carried no metric structure:**
+
+1. **`div2_G1` was identically equal to `box_G1`** (measured difference
+   `0.000e+00`). Term 2 has **one free derivative index**; it had been contracted
+   through `g^{ρσ}` on both indices and slot-symmetrised, collapsing terms 2 and 3
+   into `−□ + ½□ = −½□`.
+2. **`box_G1` was the box of the *mixed* tensor.** Eq. (68) writes the covariant
+   `[G₁]_{μν} = g_{μτ}[G₁]^τ_ν`, and `g` is covariantly constant, so
+   `□[G₁]_{μν} = g_{μτ}□[G₁]^τ_ν`. Code gave `(−0.6, 1.8)` where the paper gives
+   `(+0.6, −1.8)` — a sign flip in row 0.
+3. **`divdiv_G1` raised both slots.** With `[G₁]_{ρη} = g_{ρτ}[G₁]^τ_η`,
+
+       g^{ρa}g^{ηb}∇_a∇_b(g_{ρτ}[G₁]^τ_η) = g^{ηb}∇_a∇_b[G₁]^a_η
+
+   — **only the second slot** is raised. Found only after the arbiter was made to
+   index the jet derivative axes in the right order; my first version of the
+   arbiter encoded the *same* wrong formula on both sides, which is the identical
+   failure mode as `_theta_reference` and the `κ` check. Two implementations are
+   only independent if they were derived independently.
+
+**Effect on the open divergence, all first order in β:**
+
+| background | before | after |
+|---|---|---|
+| FRW power law | `4.217e-03` | `2.215e-03` |
+| FRW linear | `2.946e-04` | `1.742e-04` |
+| Schwarzschild | `3.728e-05` | `3.728e-05` (unchanged) |
+
+Schwarzschild is unchanged **because sectors 0 and 1 are exactly zero there**
+(`R = 0` makes `𝒢₀ = 1` and `𝒢₁ = δ` covariantly constant), measured at `1e-19`
+or below. So its whole residual is sector 2, and the flat arbiter says sector 2 is
+right.
+
+### I.9 What sector 2 still cannot explain
+
+Three checks, all clean, so the sector-2 index structure is not the problem:
+
+* `term5` and `term6` are **genuinely distinct tensors** — for a random 4-tensor
+  they differ by `7.98` against magnitudes of `5.08` and `6.42`. Their equality on
+  `𝒢₂` over FRW and Schwarzschild is a symmetry property of `𝒢₂`, not a duplicated
+  term.
+* The contracted commutator is **not degenerate**: `2.76e-2` for a random tensor on
+  Schwarzschild. It vanishes specifically for `𝒢₂ = g₂ − βR₂`, so `commutator_G2
+  = 0` is genuine.
+* Both match the paper's written formulas exactly on flat space.
+
+Yet on Schwarzschild `∇·D = 3.728e-05` while the `R_G`/`Λ_G` bracket is
+divergence-free to `1e-9` (`I.3`), and the G-field equation `(Gm1b)` **is**
+satisfied identically by `theta_jets` (`Θ = I + αMg⁻¹ − βℛg⁻¹`), so `𝒢` is
+on-shell and the Ward identity does apply. So the residual is not an off-shell
+artifact.
+
+**One measurement worth recording as a lead, not a result.** `Θ = 𝒢⁻¹`, so
+Eq. (68) should act on **𝒢**, while the code feeds it **Θ**. Evaluating `D` on
+`𝒢` instead (to first order, `2·reference − Θ`):
+
+| background | `D` on `Θ` | `D` on `𝒢` |
+|---|---|---|
+| FRW power law | `2.215e-03` | `7.315e-04` (3× better) |
+| FRW linear | `1.742e-04` | `1.774e-04` (slightly worse) |
+| Schwarzschild | `3.728e-05` | `3.728e-05` (identical) |
+
+The Schwarzschild figure is unchanged because flipping `Θ → 𝒢` flips the sign of
+the `βR₂` term and a magnitude is sign-blind, so that entry cannot discriminate.
+The FRW factor of 3 is suggestive but not conclusive, and this has **not** been
+adopted: it changes the physical input to `D`, so it needs its own known-answer
+test rather than a better-looking number.

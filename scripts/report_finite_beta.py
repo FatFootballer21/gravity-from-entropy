@@ -102,7 +102,8 @@ def main():
     #   1.104     sector-2 slot fixed
     #   1.071002  missing d(Gamma) in the second covariant derivative fixed (H.1)
     #   0.733260  Eq. (68) term5/term6 missing their second metric factor (I.4)
-    print(f"   previous values: 0.630959 -> 1.104 -> 1.071002 -> {c_vac:.6f}")
+    print("   previous values: 0.630959 -> 1.104 -> 1.071002 -> 0.733260"
+          f" -> {c_vac:.6f}")
 
     # ------------------------------------------------------------------
     section("2. Massless scalar on a GR solution: a = t^(2/3), phi = -C/t")
