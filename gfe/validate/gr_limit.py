@@ -20,11 +20,9 @@ Two independent statements, both measurable:
 
        Tr X_(0) + Tr X_(1) + Tr X_(2) = 3 R.
 
-   **Measured: it holds for sectors 0 and 1 and FAILS for sector 2.**
-   Sectors 0 and 1 each give exactly R. Sector 2 gives a bivector-basis trace
-   that is not R, is not proportional to R across backgrounds (ratio 9/8 on
-   one power-law FRW, 74 on another), and is nonzero on Ricci-flat
-   Schwarzschild where R = 0. See FINDING below.
+   **Measured: PASSES for all three sectors** (`Tr X_(0) = Tr X_(1) = Tr X_(2) = R`
+   to 1e-9 on all tested backgrounds, and `0` on Ricci-flat Schwarzschild; see
+   the withdrawn Finding A.1 note below for the earlier wrong-slot bug).
 
    The log-log slope is the pass condition stated in docs/formalism.md §8, and
    it passes: L is exactly linear in beta over four decades.

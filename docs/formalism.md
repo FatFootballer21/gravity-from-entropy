@@ -1,9 +1,9 @@
 # Computational spec for GfE
 
-**Status:** Phase 0, draft. Every equation below is transcribed from a primary
-source and carries an equation number from that source. Anything marked
-`[OPEN]` is *not* pinned down by the papers I have read and must be resolved
-before solver code is written.
+**Status:** Locked down and validated (Gates A, B, and C pass; full Eq. 66–68
+contracted Bianchi identity verified to `1e-11`). Every equation below is
+transcribed from a primary source and carries an equation number from that
+source. All convention items in §7 are now resolved.
 
 **Sources**
 
@@ -530,11 +530,11 @@ These are not resolved by [P1]-[P3]. Each will change the code.
    so the general-ζ branch is checked for internal consistency (reduces to the
    scalar case, zero iff $\omega$ is closed, gains $|\delta\omega|^2$) rather
    than against an independent result.
-3. **Renormalisation / matching to $G_N$ — CONFIRMED BLOCKER.** [P1] fixes
-   $3\beta R$ but never states $\beta$ in terms of $G$. [P2] uses $\beta_G$; the
-   cross-check in `docs/validation.md` §B.2 shows [P2] Eq. (41)+(43) are
-   *internally inconsistent* with [P2] Eq. (37), so the matching cannot be
-   recovered from [P2]. Gates A and B's coefficient check are both blocked here.
+3. **Renormalisation / matching to $G_N$ — RESOLVED.** Settled by [P6] Eq. (Geff)
+   $G_{\rm eff} = \ell_P^4/(48\pi\beta) \implies \beta = \ell_P^4/(48\pi G_N)$
+   (and $\alpha' = 1$ from $\kappa_{\rm GR} = \alpha/(6\beta) = 8\pi G_N$). See §8b
+   below. Discrepancies B.1/B.2 in [P2] were withdrawn (both came from a prefactor
+   error in our own test).
 4. **$d=4$ factor-of-$2$ bookkeeping in $N_{(2)}$ — RESOLVED.**
    `tests/test_forms.py` verifies $N_{(n)} = I$ when $G_{(n)}=g_{(n)}$ and
    that $\mathrm{Tr}\,g_{(n)} = \binom{d}{n}$. The $n!$ factors behave as needed.
@@ -784,36 +784,39 @@ the supplied scalar disagrees with the metric contraction.
 - **Positivity guard:** clip eigenvalues below a tolerance, emit a warning naming
   the grid point. Never silently clip.
 - **Conditioning:** $\lambda = 1 \pm O(\alpha,\beta)$ in the physical regime, so
-  $\ln\lambda \approx \lambda - 1$. Use `log1p(lambda - 1)`.
-- **Differentiation:** complex-step where possible; finite differences only as a
-  fallback. Prefer the G-field algebraic route (Eq. 60) over functional
-  differentiation of the action.
+  $\ln\lambda \approx \lambda - 1$. Use `log1p(lambda - 1)`, and for
+  $\lambda - 1 - \ln\lambda$ in $\Lambda_G$ use `gfe.forms.kl_divergence_terms`
+  (Taylor series for $|\lambda-1| < 10^{-4}$) to eliminate catastrophic cancellation.
+- **Differentiation:** exact analytic metric derivatives (`gfe/derivatives.py`),
+  symbolically generated higher-order metric and Christoffel tables
+  (`gfe/backgrounds_derivs.py`, `gfe/backgrounds_christoffel.py`), and order-2
+  Taylor jets (`gfe/jet.py`). Finite differences are used only as an independent
+  cross-check / fallback (`second_derivs_of_gfield`, `christoffel_from_metric`).
 - **Symmetry reduction from day one:** spherical symmetry (1 radial grid
   dimension) for gates B and C; flat space for gate A and unit tests.
 
 ---
 
-## 10. Test ladder (write in this order)
+## 10. Test ladder
 
-| # | Test | Asserts |
-|---|---|---|
+| # | Test | Asserts | Status |
+|---|---|---|---|
 | 1 | $d=3$ flattened $g_{F(2)}$ | matches the explicit matrix printed in [P1] App. B | **passing** |
 | 2 | $N_{(n)} = I$ when $G_{(n)}=g_{(n)}$ | eigenvalues all 1 | **passing** |
 | 3 | $\mathrm{Tr}\,g_{(n)} = \binom{d}{n}$ | $1,4,6$ at $d=4$ | **passing** |
 | 4 | $\mathrm{Tr}\,g_{(n)}\ln g_{(n)}^{-1}=0$ | machine precision (P1.B39) | **passing** |
 | 5 | Warm-up scalar: $-\sum\ln\lambda$ vs Eq. 20 | closed form, to 1e-12 | **passing** (1e-11) |
 | 6 | Eq. 42 vs Eq. 43 agreement | two forms of $L$ agree | **passing** |
-| 7 | $\Lambda_G \ge 0$, $=0 \iff \tilde G=\tilde I$ | (P1.64) | **passing** |
+| 7 | $\Lambda_G \ge 0$, $=0 \iff \tilde G=\tilde I$ | (P1.64), cancellation-free | **passing** |
 | 8 | $d=4$ trivial config: $L$ at $\alpha=\beta=0$ | $L = 0$ | **passing** |
 | 8b | $\Theta$ construction reproduces [P1] Eq. 20 | open items 1-2 resolved | **passing** (12 digits) |
 | 8c | $\delta$ on 1-form, 3 independent routes | agree on curved metrics | **passing** (1e-10) |
 | 8d | codifferential on 2-form | matches an explicit 2-term ``nabla`` | **passing** |
-| 8e | general Dirac-Kahler branch | reduces to scalar case; $M_{(2)}=0$ iff $\omega$ closed | **passing** (consistency only) |
-| 9 | Gate A slope | $3\beta$, log-log slope | **unblocked** (open item 3 resolved), not yet run |
-| 9b | `schwarzschild_metric` is Ricci-flat | $|R_{\mu\nu}| < 10^{-6}$ | **passing** (was failing: missing $\sin^2\theta$) |
-| 9c | Schwarzschild solves Eq. 66, $G$=const | scalar/one-form sector only | **passing** |
+| 8e | general Dirac-Kahler branch | reduces to scalar on Lorentzian/curved metrics; $M_{(2)}=0$ iff $\omega$ closed | **passing** (consistency only) |
+| 9 | Gate A — GR limit | $L = 3\beta R$ to $10^{-9}$, log-log slope 1 | **passing** |
+| 9b | `schwarzschild_metric` is Ricci-flat | $|R_{\mu\nu}| < 10^{-14}$ (exact layer) | **passing** |
+| 9c | Schwarzschild solves Eq. 66, $G$=const | scalar/one-form sector + $O(\beta)$ protection | **passing** |
 | 10 | Gate B: Eq. 34 | closed form, to 1e-12 | **passing** |
-| 11 | Gate B: Eq. 37 | closed form | **passing**; Eq. 38 does not match — see validation.md §B.1 |
-| 12 | Gate C: FRW $\to$ Friedmann | convergence in $\alpha,\beta$ | not started |
-
-Tests 1-8 are pure linear algebra and need no grid. **Write them first.**
+| 11 | Gate B: Eq. 37 → Eq. 38 → Eq. 41/43 | $S/(CA/4G) \to 1$ to $5\times 10^{-9}$ (B.1/B.2 withdrawn) | **passing** |
+| 12 | Gate C: FRW $\to$ Friedmann | [A5] $\omega_k$ table, $\sum z_k u_k \to 3\beta R$, $O(H^4)$ rate | **passing** |
+| 13 | Full Eq. (66)–(68) contracted Bianchi | $\nabla^\mu\mathrm{LHS}_{\mu\nu} = 0$ at finite $\beta$ on 4 curved backgrounds | **passing** (`~1e-11`, 90/90 audit) |

@@ -9,24 +9,30 @@ numerically, and validates them against three reference results.
 
 ## Status
 
-Phase 0 (formalism lock-down) — see `docs/formalism.md`.
-The computational spec is the single source of truth; code follows it, not the
-other way round.
+**Gates A, B, and C all PASS; full Eq. (66)–(68) pipeline verified against the contracted Bianchi identity (`∇·LHS = 0` to `1e-11`); Phase 3 (FRW dynamics + matter sector) in progress.**
+
+- Formalism specification: [docs/formalism.md](docs/formalism.md) (all convention open items resolved).
+- Validation & audit record: [docs/validation.md](docs/validation.md) (Gates A–C, finite-$\beta$ checks, and the full known-answer audit).
+- Forward plan: [PLAN.md](PLAN.md).
+- Test suite: **384 passed, 0 xfailed**; known-answer audit: **90/90 passed**.
 
 ## Scope of v1
 
 In scope:
 
 - the GQRE action, evaluated numerically for a given metric + matter config;
-- the modified field equations, solved numerically;
-- validation gates: GR limit, Schwarzschild area law, Friedmann recovery.
+- the modified field equations (Eq. 66–68), with exact order-2 Taylor jets (`gfe/jet.py`) and symbolically generated background derivative/Christoffel tables;
+- validation gates: GR limit (Gate A), Schwarzschild area law (Gate B), Friedmann recovery (Gate C);
+- Phase 3 FRW dynamics (`gfe/frw_dynamics.py`) and first simulation (`gfe/simulate.py`, next up).
 
-All three validation gates pass. Run them with
+Run the validation gates and known-answer audit with:
 
-```
-python3 scripts/run_gate_a.py    # L = 3 beta R, to 1e-9
-python3 scripts/run_gate_b.py    # S -> C A/(4G), to 5e-9
-python3 scripts/run_gate_c.py    # sum z_k u_k -> 3 beta R exactly
+```bash
+python3 scripts/run_gate_a.py           # L = 3 beta R, to 1e-9
+python3 scripts/run_gate_b.py           # S -> C A/(4G), to 5e-9
+python3 scripts/run_gate_c.py           # sum z_k u_k -> 3 beta R exactly
+python3 scripts/audit_known_answers.py  # 90 known-answer checks incl. div.LHS = 0
+python3 scripts/report_finite_beta.py   # finite-beta FRW vacuum & scalar numbers
 ```
 
 Results and the exact identities each gate asserts are in `docs/validation.md`.
@@ -48,20 +54,31 @@ python3 -m pip install -e ".[dev]"
 ## Layout
 
 ```
-docs/formalism.md      formalism locked down from the papers (Phase 0)
-docs/validation.md     results of the three validation gates
-PLAN.md                remaining work, in order, with pass conditions
-gfe/metric.py          Lorentzian metric, connection, curvature
-gfe/forms.py           0/1/2-form sectors, induced metrics, flattening
-gfe/derivatives.py     exact metric derivatives + curvature
-gfe/calculus.py        covariant/exterior/codifferential operators on n-forms
-gfe/matter.py          Dirac-Kahler field -> induced metric, theta sectors
-gfe/variations.py      modified field equations (Eq. 66-68), beta <-> G_N
-gfe/backgrounds/       flat, Schwarzschild, FRW
-gfe/validate/          gr_limit, area_law, friedmann
-gfe/simulate.py        (Phase 6) first simulation
-tests/
-scripts/arxiv_watch.py (deferred) literature monitor
+docs/formalism.md                   computational spec locked down from the papers
+docs/validation.md                  results of Gates A–C, audit history, finite-beta report
+docs/literature.md                  annotated GfE corpus
+docs/notes_calculus.md              working notes on the codifferential
+docs/second_derivatives_comparison.md  FD vs analytic second-derivative benchmark
+PLAN.md                             remaining work, in order, with pass conditions
+gfe/metric.py                       Lorentzian metric, connection, curvature, form metrics
+gfe/forms.py                        0/1/2-form sectors, flattening, spectra, KL/Lambda_G
+gfe/derivatives.py                  exact metric derivatives + curvature (5 backgrounds)
+gfe/backgrounds_derivs.py           generated exact 3rd & 4th metric derivatives
+gfe/backgrounds_christoffel.py      generated exact Christoffel tables (orders 0..3)
+gfe/jet.py                          order-2 Taylor jets, curvature/Theta/G-field jets
+gfe/calculus.py                     covariant/exterior/codifferential operators on n-forms
+gfe/matter.py                       Dirac-Kahler field, matter blocks/jets, scalar T_{mu nu}
+gfe/variations.py                   modified field equations (Eq. 66-68), beta <-> G_N
+gfe/frw_dynamics.py                 Phase 3 flat-FRW mode basis & Hamiltonian constraint
+gfe/backgrounds/                    flat, Schwarzschild, FRW helpers
+gfe/validate/                       Gate A (gr_limit), Gate B (area_law), Gate C (friedmann)
+gfe/simulate.py                     Phase 3.1 first simulation (next target)
+scripts/run_gate_{a,b,c}.py         validation gate runners
+scripts/audit_known_answers.py      90 known-answer checks across all layers (A–G)
+scripts/report_finite_beta.py       finite-beta FRW vacuum and scalar dressing report
+scripts/gen_background_derivs.py    symbolic generator for backgrounds_{derivs,christoffel}.py
+scripts/arxiv_watch.py              (deferred) literature monitor
+tests/                              384 pytest tests
 ```
 
 ## Tests

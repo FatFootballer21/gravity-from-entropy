@@ -1,4 +1,4 @@
-"""Phase 6: first simulation. Deferred until gates A-C pass."""
+"""Phase 3.1: first simulation (Gates A-C and the Bianchi audit all pass)."""
 
 from __future__ import annotations
 

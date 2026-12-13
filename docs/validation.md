@@ -7,6 +7,7 @@ Gates A (GR limit), B (Schwarzschild area law), C (Friedmann recovery).
 | A — GR limit | **PASSES** | `L = 3βR` to 1e-9, all three sectors contribute `R` (§Gate A) |
 | B — area law | **PASSES** | `S/(CA/4G) -> 1` to 5e-9; B.1 and B.2 withdrawn (§Gate B) |
 | C — Friedmann | **PASSES** | `Σ z_k u_k → 3βR` exactly; [A5] table from `α/β = 48πG` (§Gate C) |
+| Known-answer audit (A–G) | **PASSES (90/90)** | `∇·LHS = 0` to `5e-12`–`6e-11` on all four curved backgrounds (§J) |
 
 ---
 
@@ -414,11 +415,11 @@ and `alpha_prime_implied` is then exactly $1$ at every $\ell_P$.
 
 ```bash
 python3 -m pytest tests/ -q
+python3 scripts/audit_known_answers.py
 ```
 
-Expected: 321 passed, 1 xfailed. (B.1 and B.2 are no longer `xfail`ed — see
-§Gate B; both alleged discrepancies were a prefactor transcription bug in our own
-test, and both now assert.)
+Expected: **384 passed, 0 xfailed** in pytest, and **90 of 90 checks passed** in
+`audit_known_answers.py` (including Section G `∇·LHS = 0`, resolved in §J below).
 
 
 ---
@@ -1570,3 +1571,83 @@ printed equation as read — either the paper's `D_{μν}` as printed is not
 divergence-free in this form, or the conservation requires a term the printed
 equation does not contain. That is a statement about the theory, and it is carried
 forward as a caveat on rung 3 rather than chased as a bug.
+
+---
+
+## J. Resolution of §I.3–I.12 (`∇·LHS = 0` PASSES) and full codebase audit
+
+**Retraction of §I.12's conclusion:** `∇·LHS ≠ 0` **was** an implementation
+defect — in fact three interacting bugs — and Bianconi's printed Eq. (66)–(68)
+satisfies the contracted Bianchi identity $\nabla^\mu\text{LHS}_{\mu\nu} = 0$
+to machine/FD precision at all tested finite $\beta$.
+
+### J.1 The three root causes behind the Section G residual
+
+1. **Missing $-\Gamma^\lambda_{ab}\nabla_\lambda T$ in second covariant derivatives
+   of non-scalar tensors** (`gfe/variations.py`, `tests/eq68_symbolic.py`).
+   The first covariant derivative $\nabla_b T$ of a $(p, q)$ tensor is a
+   $(p, q+1)$ tensor carrying the extra lower index $b$, so $\nabla_a(\nabla_b T)$
+   must include $-\Gamma^\lambda_{ab}\nabla_\lambda T$. Both
+   `second_derivs_from_theta_jets` (sectors 1 and 2) and the symbolic reference
+   `eq68_symbolic.py` dropped this term for non-scalars (only including it for
+   scalars). It was invisible to every earlier guard because it cancels identically
+   in the commutator $[\nabla_a,\nabla_b]$ ($\Gamma^\lambda_{ab} = \Gamma^\lambda_{ba}$),
+   vanishes on flat space ($\Gamma = 0$), vanishes on covariantly constant fields
+   ($\nabla g = 0$, $\nabla g_{(2)} = 0$, physical $\Theta$ on de Sitter), and was
+   replicated verbatim in `tests/eq68_symbolic.py`.
+2. **Evaluating $D_{\mu\nu}$ and $\Lambda_G$ on $\Theta = \mathcal{G}^{-1}$ instead
+   of $\mathcal{G} = \Theta^{-1}$** (`gfe/jet.py`, `scripts/audit_known_answers.py`,
+   `scripts/report_finite_beta.py`, `tests/test_matter.py`).
+   §I.12 noted correctly that $D(2I-\Theta) = -D(\Theta)$, which leaves $|D|$
+   unchanged, but flipping the sign of $D$ relative to $R_G(\mathcal{G})$ reverses
+   the sign of $\nabla\cdot D$ so it **adds** to $\nabla\cdot(R_G - \tfrac12 g(R_G - 2\Lambda_G))$
+   instead of cancelling it. Added `gfe.jet.gfield_jets_from_theta(curv, theta)`
+   to invert all three blocks (including `"2_cov"`) as exact order-2 jets.
+3. **Symmetrisation & upper-lower index placement of $\Theta_{(1)}$**
+   (`gfe/variations.py`, `gfe/matter.py`, `gfe/jet.py`).
+   `div2_G1` is now symmetrised per Eq. (68) (`0.5 * (div2 + div2.T)`),
+   `einstein_residual` symmetrises $R_{G(\mu\nu)}$, $D_{(\mu\nu)}$, and
+   $T_{(\mu\nu)}$ per Eq. (66), and `theta_sectors` / `theta_jets` /
+   `vacuum_gfield_blocks` now build $[\Theta_{(1)}]^\mu{}_\nu = \delta^\mu{}_\nu + g^{\mu\rho}(\alpha M_{\rho\nu} - \beta R_{\rho\nu})$
+   (first index upper, second lower), matching `_cov_deriv_mixed_jet`, `box_G1`,
+   `div2_G1`, `divdiv_G1`, and `dressed_ricci_tensor` even for off-diagonal matter
+   fields $\phi(t, x)$.
+
+### J.2 Verified Section G results (`scripts/audit_known_answers.py`, 90/90 PASS)
+
+| background | `\|∇·LHS\|` at $\beta = 10^{-2}$ (before) | `\|∇·LHS\|` at $\beta = 10^{-2}$ (after) | `\|∇·LHS\|` at $\beta = 5\times 10^{-2}$ |
+|---|---|---|---|
+| Schwarzschild | `3.728e-05` | **`9.429e-12`** | **`5.017e-12`** |
+| FRW linear | `1.742e-04` | **`5.146e-12`** | — |
+| FRW power-law | `2.215e-03` | **`5.915e-11`** | **`6.022e-11`** |
+| de Sitter | `2.4e-12` | **`4.877e-12`** | — |
+
+Two independent physical confirmations immediately emerged:
+
+- **Schwarzschild quadratic-curvature protection:** on Ricci-flat Schwarzschild,
+  $\text{term5}(\Theta_{(2)}) = -\beta\nabla^\eta\nabla^\rho R_{\mu\rho\nu\eta} = 0$
+  to `3.9e-16` by the contracted second Bianchi identity ($\nabla^\rho R_{\mu\rho\nu\eta} = 0$),
+  and $|\text{LHS}|_{\max} = 9.4\times 10^{-7} = O(\beta^2)$ at $\beta = 10^{-2}$,
+  confirming [P6] Eq. (87)–(90) ($C^3$ is the first nonzero correction).
+- **Exact rational finite-$\beta$ FRW coefficients** (`scripts/report_finite_beta.py`,
+  flat FRW $a = t^{2/3}$ at $t = 2$):
+  - Vacuum: $E_{00}/(9H^2) = 1 + c\beta$ with $c \to \mathbf{-5/12}$ (`-0.416670` at $\beta = 10^{-5}$; history `0.630959 → 1.104 → 1.071002 → 0.733260 → -5/12`).
+  - Massless scalar on exact GR solution $\phi = -C/t$:
+    $E_{00}/\beta \to \mathbf{-27/4}$ (`-6.7504`), dressing contrast $/\beta \to \mathbf{-19/3}$ (`-6.3338`),
+    matching $-27/4 - (-19/3) = -5/12$ identically.
+
+### J.3 Additional subtle bugs fixed in the same audit
+
+Pinned by 14 regression tests in `tests/test_audit_fixes.py` (total suite: **384 passed**):
+
+| module | defect fixed |
+|---|---|
+| `gfe/jet.py` | `det(j)` Hessian contracted `tr(X_i X_j^T)` instead of `tr(X_i X_j)`; `einsum_deriv` bare-array/mixed-`d` handling; `Jet.__pow__` at `f=0`; `Jet.__rmatmul__` |
+| `gfe/variations.py` | `dressed_metric` sector 2 multiplied by `flatten_2form(g2, g2) == I_6` instead of `_flat_2form_cov(g2)`; `second_derivs_of_gfield` `G1_of` branch rewritten to match exact Eq. (68) |
+| `gfe/calculus.py` | `dirac_operator_action` omitted `g_inv` and double-counted $\Gamma$ in `block0`, and mismatched contravariant `dphi` with covariant `delta zeta` in `block1`; `codifferential_2form` preserved complex `dZ` dtype |
+| `gfe/matter.py` | `_d_raised_1form` double-counted $\Gamma$; `matter_blocks` general branch raised `dphi`, flipped `delta zeta` sign, dropped $(m^2+\xi R)|\Phi\rangle\langle\Phi|$ in $M_{(1)}, M_{(2)}$, and crashed for `omega=None`; `theta_sectors` ignored `matter[2]`; `scalar_euler_lagrange` returned $2m^2\phi$ instead of $m^2\phi$; `dressed_current_rank_one` denominator fixed for non-symmetric $A_1$; `matter_equation_splitting` honours `alpha` |
+| `gfe/forms.py` & FRW modules | `kl_divergence_terms` eliminates catastrophic cancellation in $\lambda - 1 - \ln\lambda$ near $\lambda = 1$; `lambda_G_from_blocks` checks spectrum reality and antisymmetrises 4D `G2` |
+| `gfe/frw_dynamics.py` | `constraint_domain` enforces $B_k = 0$ mode ($2\beta H^2 < 1$); `solve_hdot`/`vacuum_constraint_ceiling` handle $\dot H_{\max} \le 0$ without stepping outside the domain |
+| `gfe/validate/area_law.py` | `entropy()` defaults `l_P = sqrt(G)` so $G \ne 1$ matches `closed_form()` and `run(G=...)`; `closed_form()` validates $R_s > R_0$ and removes residual $2c\ln a$ cancellation |
+| `gfe/validate/friedmann.py` | `eigenvalues(0.0, w)` and `modified_friedmann_u(0.0, w)` no longer divide `0/0` at $H = 0$ |
+| `scripts/gen_background_derivs.py` | `--check` now verifies both `backgrounds_derivs.py` and `backgrounds_christoffel.py`; dead `_emit_function` removed |

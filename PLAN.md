@@ -2,7 +2,7 @@
 
 **Project:** numerical solver for Bianconi's *Gravity from Entropy* (GfE).
 **Home:** `/Users/tudoreftimie/Documents/glitch_project_2.0`
-**Last updated:** gates A, B and C all **PASS**; suite = 293 passed, 0 xfailed.
+**Last updated:** gates A, B and C all **PASS**; full Eq. (66)–(68) contracted Bianchi identity `∇·LHS = 0` **PASSES** (90/90 audit checks); suite = **384 passed, 0 xfailed**.
 
 This file is the forward-looking counterpart to `docs/formalism.md` (the
 specification, with equations and sources) and `docs/validation.md` (results and
@@ -22,29 +22,35 @@ Implemented and tested:
 
 | Module | What it does | State |
 |---|---|---|
-| `gfe/metric.py` | metric, Christoffel, Riemann, Ricci | done |
-| `gfe/forms.py` | form-degree metrics, flattening, `N_(n)`, spectra | done |
-| `gfe/calculus.py` | covariant derivatives, exterior derivative, `δ` on 1- and 2-forms, `D|Φ⟩` | done, 3-route verified |
-| `gfe/matter.py` | `M_(n)` blocks, `Θ_(n)`, theta sectors | done; general-ζ branch consistency-only |
-| `gfe/variations.py` | field equations Eq. (66)–(68), `β ↔ G_N` | done; `D` tensor needs a derivative scheme |
-| `gfe/backgrounds/*` | flat, Schwarzschild, FRW | done; Schwarzschild had a `sin²θ` bug, fixed |
-| `gfe/validate/*` | the three gates | **all three are stubs** |
-| `gfe/simulate.py` | Phase 6 first simulation | empty by design |
+| `gfe/metric.py` | metric, Christoffel, Riemann, Ricci, covariant/contravariant form metrics | done |
+| `gfe/forms.py` | form-degree metrics, flattening, `N_(n)`, spectra, cancellation-free `Λ_G` | done |
+| `gfe/derivatives.py` | exact metric derivatives + curvature (flat, Schwarzschild, FRW linear/power-law, de Sitter) | done |
+| `gfe/backgrounds_{derivs,christoffel}.py` | symbolically generated 3rd/4th metric derivatives and Christoffel orders 0–3 | done |
+| `gfe/jet.py` | order-2 Taylor jets, `curvature_jet`, `theta_jets`, `gfield_jets_from_theta` | done |
+| `gfe/calculus.py` | covariant derivatives, exterior derivative, `δ` on 1- and 2-forms, `D\|Φ⟩` | done, 3-route verified |
+| `gfe/matter.py` | `M_(n)` blocks, `scalar_matter_jets`, `scalar_stress_energy`, `Θ_(n)` | done; general-ζ branch consistency-only |
+| `gfe/variations.py` | field equations Eq. (66)–(68), exact jet `D_μν`, `β ↔ G_N` | done; `∇·LHS = 0` verified to `1e-11` |
+| `gfe/frw_dynamics.py` | general flat-FRW `(H, Ḣ)` mode basis and vacuum Hamiltonian constraint | done (Phase 3 Rungs 1–2) |
+| `gfe/backgrounds/*` | flat, Schwarzschild, FRW helpers | done |
+| `gfe/validate/*` | Gate A (`gr_limit`), Gate B (`area_law`), Gate C (`friedmann`) | **done — all three gates pass** |
+| `gfe/simulate.py` | Phase 3.1 first simulation | empty — next target |
 
 Resolved blockers (previously blocking everything):
 
-- **Open item 3 (β ↔ G_N) — RESOLVED, power corrected.** `β = ℓ_P²/(48π G_N)`,
-  i.e. `β = 1/(48π)` in Planck units, from [P6] Eq. (Geff)–(betamatch).
-  **The `ℓ_P⁴` recorded earlier was wrong** — `[β] = length²` because `L = 3βR` is
-  dimensionless; the `ℓ_P⁴` belongs to `α`. [P1] line 396 (`β = β′ℓ_P²`) and
-  [P2]'s draft value `≈1.219e-4 ℓ_pl²` both confirm `ℓ_P²`. `beta_from_newton`
-  and two tests that encoded the `ℓ_P⁴` were corrected.
-  **Consequence:** `κ_GR = α/(6β) = 8πG_N` forces **`α′ = 1`** — not `1/6`, which
-  came from the wrong relation `κ = α/β` and is falsified independently by
-  [A5]'s `ω_k` table. See §7 item 0 in `docs/formalism.md`; resolved during
-  gate C. The `ℓ_P` *power* in `α = α′ℓ_P^d` vs `ℓ_P^4` remains a separate open
-  question.
-- **Open items 1, 2, 4 (matter blocks, `_div_zeta`, `n!` factors) — RESOLVED.**
+- **Open item 3 & 6 (`β ↔ G_N` and `ℓ_P` powers) — RESOLVED.** From [P6] Eq. (Geff)–(betamatch),
+  `G_eff = ℓ_P⁴/(48πβ)` inverts to `β = ℓ_P⁴/(48π G_N) = β′ℓ_P²` with `β′ = 1/(48π)`
+  (the two forms coincide on the physical locus `G_N = ℓ_P²` in `c = ℏ = 1`).
+  **Consequence:** `κ_GR = α/(6β) = 8πG_N` forces **`α′ = 1`** at every `ℓ_P`
+  (`α = α′ℓ_P⁴`, with `ℓ_P^d = ℓ_P⁴` at `d = 4` — closed, not open). Confirmed
+  independently by [A5]'s `ω_k` table (`α/β = 48πG_N`) and by measuring `κ = α/(2β) = 24πG_N`
+  on an exact GR massless-scalar solution (`tests/test_matter.py`).
+- **Open items 1, 2, 4, 5, 7 — RESOLVED.**
+- **Open divergence residual (`∇·LHS ≠ 0`, `docs/validation.md` §I.3–I.12) — RESOLVED.**
+  Caused by three implementation bugs (missing `−Γ^λ_{ab}∇_λ T` in second covariant
+  derivatives of sectors 1 and 2, mirrored in `tests/eq68_symbolic.py`; feeding `Θ`
+  instead of `𝒢 = Θ⁻¹` into `D` and `Λ_G`; and unsymmetrised `div2_G1` / `R_G`).
+  With those fixed, `∇·LHS = 0` holds to `5e-12`–`6e-11` on all four curved
+  backgrounds (see `docs/validation.md` §J).
 
 ---
 
@@ -231,9 +237,7 @@ settled it.
 `R^ρ_{σμν}` with the **first index RAISED**, not all-lower as the `curvature_jet`
 docstring claimed. Both docstrings now say so.
 
-`[OPEN]` [P1] is dimensionally inconsistent: `β = β′ℓ_P²` at line 396 but
-`α = α′ℓ_P⁴` at line 556 vs `α′ℓ_P^d` at lines 219/396. The `β = 1/(48π)`
-Planck-unit normalisation should be re-derived against the source.
+*(The `ℓ_P` powers and `β = ℓ_P⁴/(48πG_N)` normalisation were subsequently closed in 1.2–1.4 above.)*
 
 ### 2.2 Gate B — Schwarzschild area law — **DONE**
 
@@ -388,25 +392,46 @@ Then `α/β = 48πG` and `κ_GR = 8πG` hold simultaneously at `α′ = 1`, and
 
 ## Phase 3 — beyond the three gates
 
-Only start once A, B and C pass.
+Gates A, B, and C all pass, and the full Eq. (66)–(68) pipeline now satisfies the
+contracted Bianchi identity `∇·LHS = 0` to `1e-11`.
+
+### 3.0 FRW dynamics & matter sector (Rungs 1–3)
+
+- **Rung 1 — DONE** (`gfe/frw_dynamics.py`): general flat-FRW `(H, Ḣ)` mode basis
+  `A = [12, 3, 3, 2, 2]`, `B = [6, 3, 1, 2, 0]`, `Σ z_k mode_k = 3R` verified on
+  arbitrary expansion histories.
+- **Rung 2 — DONE** (`gfe/frw_dynamics.py`): vacuum Hamiltonian constraint
+  `C = L − H L_H − Ḣ L_Ḣ`, proving no self-accelerating flat-FRW vacuum (`C ≤ 0`,
+  equality only at `H = 0`).
+- **Rung 3 — IN PROGRESS (unblocked):**
+  - Done: `scalar_stress_energy`, `scalar_matter_jets`, `gfield_jets_from_theta`,
+    `κ = α/(2β) = 24πG_N` measured on an exact GR solution, and `∇·LHS = 0`
+    verified to `1e-11` (`docs/validation.md` §G–§J).
+  - Remaining:
+    1. Exact Christoffel-jet support for general flat FRW `a(t)` (`frw_from_a`)
+       so arbitrary `(H, Ḣ, Ḧ, H⃛)` histories can be evaluated without per-background
+       codegen.
+    2. Off-shell `(ij)` equation + on-shell `Ḣ(H, φ, φ̇)` solve from `(00)` and `(ij)`,
+       verifying mutual consistency now that `∇·LHS = 0` holds.
+    3. Compute `w_eff` and `w_Λ` from `ρ_Λ = Λ_G/κ` and `−ρ̇_Λ = 3H(ρ_Λ + p_Λ)`.
 
 ### 3.1 `gfe/simulate.py` — first simulation
 
-Two candidate targets, needs a decision when we get there:
+Two candidate targets, now both unblocked:
 
 | Option | Pro | Con |
 |---|---|---|
-| Spherically symmetric relaxation | reuses all gate-B machinery; tests the field equations in a setting where answers are known | only static |
-| FRW background evolution with `Λ_G` tracked | exercises `Λ_G` dynamically, the theory's distinctive feature | needs gate C solid first |
+| FRW background evolution with scalar matter + `Λ_G(t)` tracked *(recommended first)* | directly extends Rung 3; exercises `Λ_G(t)` dynamically and monitors `E_00(t)` | needs order-reduced / perturbative treatment of 4th-order `D_μν` |
+| Spherically symmetric relaxation around Schwarzschild | reuses gate-B machinery; probes the `O(β²)` (`r⁻⁴` / `C³`) corrections now that `O(β)` protection is confirmed | static only |
 
 Must respect the arXiv:2609.03082 hyperbolicity condition if perturbing off FRW.
 
 ### 3.2 The general-ζ branch needs a real reference
 
-`M_(2) ∝ (dω)⊗(dω)` and the `−δζ` cross term are wired but only
-*internally* consistent (reduces to scalar case, zero iff `ω` closed, gains
-`|δω|²`). No closed form exists in the literature. Either find one, derive one,
-or keep treating that branch as provisional.
+`M_(2) ∝ (dω)⊗(dω)` and the `+ δζ` cross term (plus `(m² + ξR)|Φ⟩⟨Φ|` mass terms)
+are wired and bug-fixed on curved Lorentzian metrics, but still only *internally*
+consistent. Add an `O(α)` low-coupling check against [P1] Eq. (45)–(46) for nonzero
+`(φ, ω, ζ)` as a first external reference.
 
 ### 3.3 Deferred by design (not in v1)
 
@@ -425,31 +450,28 @@ or keep treating that branch as provisional.
 
 Not blockers, but they should not be lost.
 
-1. ~~**Is `α′ = 1/6` an input or a prediction?**~~ **RESOLVED: `α′ = 1`, and it is
-   a prediction.** `κ_GR = α/(6β) = 8πG_N` with the now-known `β` forces it, and
-   three independent measurements agree: [A5]'s `ω_k` table needs
-   `α/β = 48πG_N` (measured), the Einstein limit needs `κ_GR = 8πG_N`, and
-   [A5] line 263 states `α′/(3β′) = 16π`. All three hold at `α′ = 1` and all
-   three fail at `1/6`. The residual "factor to find" was the 6 in
-   `κ = α/(6β)`. Recorded in `docs/formalism.md` §6.
-2. **The factor 100 in gate B** (discrepancy B.1). Possibly a factor-of-2 or
-   factor-of-10 unit slip in Eq. (38), possibly a real error. Until resolved, gate
-   B reports scaling only.
-3. **Eq. (68) index conventions.** [P1] Eq. (66)–(68) and [P7]/[P6] differ in where
-   the two-form indices sit. `dressed_ricci_tensor` currently requires a *consistent*
-   block but does not verify the convention. Worth a symbolic check on a
-   non-diagonalizable background where index placement actually matters.
+1. ~~**Is `α′ = 1/6` an input or a prediction?**~~ **RESOLVED: `α′ = 1` (prediction).**
+2. ~~**The factor 100 in gate B (discrepancy B.1).**~~ **WITHDRAWN:** transcription
+   bug in our own test prefactor; Eq. (37) → (38) → (41)/(43) hold exactly.
+3. **Eq. (66)–(68) on a non-diagonal metric.** All current generated backgrounds
+   (flat, Schwarzschild, FRW linear/power-law, de Sitter) are diagonal. Off-diagonal
+   matter (`φ(t, x)`) now passes symmetry and `Θ₁` index checks, but a genuinely
+   non-diagonal metric (e.g. Painlevé–Gullstrand Schwarzschild or a Kerr slice)
+   would test every metric-slot contraction with `g_μν ≠ 0` (`μ ≠ ν`).
 
 ---
 
-## Suggested sequence
+## Remaining sequence
 
-1. **1.1** — derivative scheme for `D_tensor_terms` (the real gap; needs a decision)
-2. **1.2 + 1.3 + 1.4** — close open items 5, 6, 7 in one session (conventions only)
-3. **2.1** — gate A (now unblocked, cheapest)
-4. **2.2** — gate B (structural only)
-5. **2.3** — gate C
-6. **3.1** — first simulation
+Phases 1 and 2 (exact derivatives, conventions, Gates A/B/C, and the Bianchi audit)
+are complete. What remains:
 
-Rough scale: ~7–10 working sessions to all three gates green, leaving the
-1–3 month envelope comfortable.
+1. **Promote Section G** (`∇·LHS = 0`) into `tests/test_audit.py` and add an on-shell
+   matter conservation test `∇^μ LHS_μν = κ ∇^μ T_μν`.
+2. **Finish Phase 3 Rung 3** — general-FRW Christoffel jets, `(ij)` equation, on-shell
+   `Ḣ(H, φ, φ̇)` solve, and `w_eff` / `w_Λ`.
+3. **Phase 3.1 (`gfe/simulate.py`)** — first dynamical FRW scalar-field simulation
+   tracking `Λ_G(t)` and `E_00(t)` (and optionally static Schwarzschild relaxation).
+4. **Hygiene & hardening** — wire finite-`β` `einstein_residual` into Gate A `run()`,
+   add a non-diagonal metric test background, and add a low-coupling [P1] Eq. (45)–(46)
+   check for the general Dirac–Kähler `(φ, ω, ζ)` branch.

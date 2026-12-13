@@ -32,7 +32,8 @@ derivatives, do not invent them.
 `J` and a complex `dJ` (which happens constantly — `grad phi` is complex) NumPy
 silently truncates the imaginary part, and because `pyproject.toml` promotes
 `RuntimeWarning` to an error this surfaced as a test failure rather than as
-quietly wrong physics. Now uses `np.result_type(...)` across all inputs.
+quietly wrong physics. Now `covariant_derivative_1form`, `covariant_derivative_2form`,
+and `codifferential_2form` all use `np.result_type(...)` across inputs.
 
 ## Three routes, one of which is independent
 
@@ -49,8 +50,13 @@ cannot share that mistake. All three agree to 1e-10 on Schwarzschild and FRW.
 
 - `christoffel_from_metric` uses central differences with `h = 1e-5` in
   *coordinate* units. Too small and differencing noise dominates; too large and
-  higher-derivative terms contaminate. For a full solver, replace the
-  double-differencing of `gamma_at` with an analytic `dgamma` or jet propagation —
-  it is currently O(d^3) metric evaluations per point.
+  higher-derivative terms contaminate. For exact work, use `gfe/derivatives.py`
+  and `gfe/jet.py` (which supply exact analytic derivatives and generated
+  Christoffel tables); `christoffel_from_metric` remains as a metric-callable
+  fallback/cross-check.
+- `dirac_operator_action` and `matter_blocks` compute `delta omega = -g^{mu nu} nabla_mu omega_nu`
+  directly via `covariant_derivative_1form` rather than forming `d_mu omega^nu`,
+  avoiding the trap of passing `nabla_mu omega^nu` into `codifferential_1form`
+  (which would double-count `Gamma^mu_{mu lam} omega^lam`).
 - Near the Schwarzschild horizon (`f -> 0`) the connection blows up. Do not test
   at `r = 1.0` with `Rs = 1`; the current tests use `r = 3..5`.

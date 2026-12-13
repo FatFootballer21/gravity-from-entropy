@@ -5,8 +5,9 @@ Gate A: does the GQRE action reduce to 3 beta R at leading order, so that the
 field equations become Einstein's with the right Newton constant?
 
 See gfe/validate/gr_limit.py for the method and docs/validation.md for the
-recorded result. The gate currently FAILS on the coefficient, and only through
-the 2-form sector; the failure is isolated and explained as finding A.1.
+recorded result. Gate A PASSES: all three sectors contribute R and L = 3 beta R
+to 1e-9 (the earlier Finding A.1 was a wrong-slot bug in our 2-form metric and
+is withdrawn).
 """
 
 from __future__ import annotations
