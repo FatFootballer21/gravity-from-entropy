@@ -28,7 +28,7 @@ from gfe.derivatives import (
     riemann_exact,
 )
 from gfe.forms import lambda_G_from_blocks
-from gfe.jet import _jet_matrix, constant, curvature_jet, inv, theta_jets
+from gfe.jet import _jet_matrix, constant, curvature_jet, gfield_jets_from_theta, theta_jets
 from gfe.matter import scalar_derivatives, scalar_matter_jets, scalar_stress_energy
 from gfe.variations import (
     D_tensor_terms,
@@ -51,13 +51,15 @@ ZERO_JETS = {
 def blocks_and_D(em, coords, matter_jets, beta):
     """Theta -> G-blocks, D-tensor and Lambda_G for one point."""
     alpha = ALPHA_OVER_BETA * beta
-    theta = theta_jets(curvature_jet(em, coords), matter_jets, alpha, beta)
+    curv = curvature_jet(em, coords)
+    theta = theta_jets(curv, matter_jets, alpha, beta)
+    G_jets = gfield_jets_from_theta(curv, theta)
     blocks = {
-        0: float((constant(1.0, D) / theta[0]).f),
-        1: inv(theta[1]).f,
-        2: inv(theta[2]).f,
+        0: float(G_jets[0].f),
+        1: G_jets[1].f,
+        2: G_jets[2].f,
     }
-    sd = second_derivs_from_theta_jets(em, coords, theta)
+    sd = second_derivs_from_theta_jets(em, coords, G_jets)
     Dt, _ = D_tensor_terms(blocks, sd, em.metric(coords))
     LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
     return blocks, Dt, LG

@@ -87,20 +87,23 @@ def lagrangian(r: float, Rs: float, beta: float, G: float = 1.0) -> float:
 
 
 def entropy(Rs: float, M: float, beta: float, G: float = 1.0,
-            tau_prime: float = 1.0, l_P: float = 1.0, n_r: int = 20001) -> float:
+            tau_prime: float = 1.0, l_P: float | None = None, n_r: int = 20001) -> float:
     """S(Rs, tau') as the volume integral of -Tr ln Delta.
 
-        S = -(tau'/l_P^4) int_{r_0}^{Rs} dr 4 pi r^2 sqrt(f^{-1}) L(r)
+        S = (tau / l_P^4) int_{r_0}^{Rs} dr 4 pi r^2 L(r)
 
     with tau = 4GM tau' already absorbed: the time integral contributes a factor
     tau = 4GM tau', which is kept explicit so the result can be compared with
-    [A3]'s closed form.
+    [A3]'s closed form. When `l_P` is omitted it defaults to `sqrt(G)` (Planck
+    units in hbar = c = 1, so l_P^4 = G^2, matching `closed_form` for any G > 0).
 
     Note sqrt(-|g|) for Schwarzschild is sqrt(f * f^{-1} * r^4 sin^2 theta) =
     r^2 sin(theta), so after the angular integral it is 4 pi r^2 -- the r^2 is
     exact, not an approximation.
     """
     Rs = float(Rs)
+    if l_P is None:
+        l_P = float(np.sqrt(G))
     if Rs <= R0(beta, G):
         raise ValueError(
             f"Rs={Rs} is below R_0={R0(beta, G)}; the entropy integral is empty"
@@ -256,15 +259,23 @@ def closed_form(Rs: float, M: float, beta: float, G: float = 1.0,
 
         a[3 ln a - ln(a-2c) - 2 ln(a+c)] = -a[ln(1 - 2c/a) + 2 ln(1 + c/a)]
     """
+    Rs = float(Rs)
+    if Rs <= R0(beta, G):
+        raise ValueError(
+            f"Rs={Rs} is below R_0={R0(beta, G)}; the entropy integral is empty"
+        )
     a = Rs**3
     b = 2.0 * beta * G * Rs
     c = beta * G * Rs
 
-    ln_ratio = -(np.log1p(-b / a) + 2.0 * np.log1p(c / a))
+    # Regroup both the a*ln(a) and 2c*ln(a) cancellations using log1p:
+    #   a[3 ln a - ln(a-2c) - 2 ln(a+c)] = -a[ln(1 - 2c/a) + 2 ln(1 + c/a)]
+    #   2c ln(a-2c) - 2c ln(a+c)         = 2c[ln(1 - 2c/a) - ln(1 + c/a)]
+    ln_m = np.log1p(-b / a)
+    ln_p = np.log1p(c / a)
     bracket = (
-        a * ln_ratio
-        + b * np.log(a - b)
-        - 2.0 * c * np.log(a + c)
+        -a * (ln_m + 2.0 * ln_p)
+        + 2.0 * c * (ln_m - ln_p)
         + 6.0 * c * np.log(1.5)
     )
     return float(32.0 * np.pi * M * tau_prime / (3.0 * G) * bracket)

@@ -206,15 +206,17 @@ def dressed_metric(G_blocks: dict, g: np.ndarray, g_inv: np.ndarray) -> dict:
     """
     from .metric import covariant_form_metric
 
-    d = np.asarray(g).shape[0]
+    g = np.asarray(g, dtype=float)
     out = {}
     out[0] = G_blocks[0]
-    out[1] = np.asarray(G_blocks[1], dtype=float) @ np.asarray(g, dtype=float)
+    # G_blocks[1] is upper-lower [Theta_(1)]^mu_nu, so g_{mu rho} Theta^rho_nu
+    # recovers the covariant dressed 1-form metric.
+    out[1] = g @ np.asarray(G_blocks[1], dtype=float)
     g2 = covariant_form_metric(g)
-    from .forms import flatten_2form
-
-    # Sector 2: Theta_(2) is already flattened; multiply into g_(2)'s flattening.
-    g2_flat = flatten_2form(g2, g2)
+    # Sector 2: Theta_(2) = GF . gF^{-1} is already flattened; multiply on the
+    # right by the raw covariant flattened metric gF = _flat_2form_cov(g2) to
+    # recover GF. (flatten_2form(g2, g2) returns I identically.)
+    g2_flat = _flat_2form_cov(g2)
     out[2] = np.asarray(G_blocks[2], dtype=float) @ g2_flat
     return out
 
@@ -238,7 +240,7 @@ def vacuum_gfield_blocks(g_inv: np.ndarray, curvature: dict, beta: float) -> dic
 
     out = {}
     out[0] = np.array([[1.0 - beta * float(np.asarray(curvature[0]).reshape(()))]])
-    out[1] = np.eye(g.shape[0]) - beta * (np.asarray(curvature[1], dtype=float) @ g_inv)
+    out[1] = np.eye(g.shape[0]) - beta * (g_inv @ np.asarray(curvature[1], dtype=float))
     g2 = covariant_form_metric(g)
     R2 = np.asarray(curvature[2], dtype=float)
     out[2] = flatten_2form(g2, g2 - beta * R2)
@@ -625,55 +627,45 @@ def second_derivs_of_gfield(em, coords, G0_of, G1_of=None) -> dict:
     h = _step_scale(em, coords)
 
     def cov1(dirn, pts):
-        """(nabla_dirn G1)^lam_mu at pts."""
+        """(nabla_dirn G1)^lam_mu at pts for a mixed (1,1) tensor G1."""
         e = h * np.eye(d)[dirn]
         part = (G1_of(pts + e) - G1_of(pts - e)) / (2.0 * h)
         base = G1_of(pts)
-        # connection at pts, for the trailing indices
         gam = _gamma_at(em, pts)
-        out_ = np.zeros_like(part)
-        for lam in range(d):
-            for mu in range(d):
-                acc = part[lam, mu]
-                for t_ in range(d):
-                    acc -= gam[t_, dirn, lam] * base[t_, mu]
-                    acc -= gam[t_, dirn, mu] * base[lam, t_]
-                out_[lam, mu] = acc
-        return out_
+        return (
+            part
+            + np.einsum("lt,tm->lm", gam[:, dirn, :], base)
+            - np.einsum("tm,lt->lm", gam[:, dirn, :], base)
+        )
 
-    def cov2(dir1, dir2):
-        """(nabla_dir2 nabla_dir1 G1): full matrix."""
-        e = h * np.eye(d)[dir2]
-        part = (cov1(dir1, coords + e) - cov1(dir1, coords - e)) / (2.0 * h)
-        base = cov1(dir1, coords)
-        gam = _gamma_at(em, coords)
-        res = np.zeros_like(part)
-        for lam in range(d):
-            for mu in range(d):
-                acc = part[lam, mu]
-                for t_ in range(d):
-                    acc -= gam[t_, dir2, lam] * base[t_, mu]
-                    acc -= gam[t_, dir2, mu] * base[lam, t_]
-                res[lam, mu] = acc
-        return res
+    cov1_at_coords = [cov1(b, coords) for b in range(d)]
+    gam_coords = _gamma_at(em, coords)
 
-    # box_G1[mu,nu] = g^{rho sig} nabla_rho nabla_sig G1_{mu nu}
-    # div2_G1[mu,nu] = g^{rho sig} nabla_(sig nabla_|rho| G1_{rho) mu}  (symmetrised)
-    box_G1 = np.zeros((d, d))
-    div2_G1 = np.zeros((d, d))
-    for rho in range(d):
-        for sig in range(d):
-            c2 = cov2(sig, rho)
-            box_G1 += g_inv[rho, sig] * c2
-            # symmetrise over (mu, nu) with rho contracted into the last index
-            div2_G1 += g_inv[rho, sig] * 0.5 * (c2 + c2.T)
+    # Full (nabla_a nabla_b G1)^u_v including the -Gamma^t_{a b} (nabla_t G1)^u_v
+    # connection term on the first derivative index b.
+    cov2_G1 = np.empty((d, d, d, d))
+    for a in range(d):
+        ea = h * np.eye(d)[a]
+        for b in range(d):
+            part = (cov1(b, coords + ea) - cov1(b, coords - ea)) / (2.0 * h)
+            base = cov1_at_coords[b]
+            val = (
+                part
+                + np.einsum("ut,tv->uv", gam_coords[:, a, :], base)
+                - np.einsum("tv,ut->uv", gam_coords[:, a, :], base)
+            )
+            for t_ in range(d):
+                val = val - gam_coords[t_, a, b] * cov1_at_coords[t_]
+            cov2_G1[a, b] = val
 
-    # divdiv_G1 = g^{rho r2} g^{eta e2} nabla_r2 nabla_e2 G1_{rho eta}
-    divdiv = 0.0
-    for r2 in range(d):
-        for e2 in range(d):
-            c2 = cov2(r2, e2)
-            divdiv += float(np.einsum("rt,eu,tu->", g_inv, g_inv, c2))
+    # Match Eq. (68) index structure used in second_derivs_from_theta_jets:
+    # box_G1_{mu nu}   = g_{mu tau} g^{a b} (nabla_a nabla_b G1)^tau_nu
+    # div2_G1_{nu mu}  = (1/2)[(nabla_a nabla_nu G1)^a_mu + (mu <-> nu)]
+    # divdiv_G1        = g^{b eta} (nabla_a nabla_b G1)^a_eta
+    box_G1 = g @ np.einsum("ab,abuv->uv", g_inv, cov2_G1)
+    div2_unsym = np.einsum("anam->nm", cov2_G1)
+    div2_G1 = 0.5 * (div2_unsym + div2_unsym.T)
+    divdiv = float(np.einsum("be,abae->", g_inv, cov2_G1))
 
     out["div2_G1"] = div2_G1
     out["box_G1"] = box_G1
@@ -756,13 +748,18 @@ def einstein_residual(
             f"scalar is g^{{mu nu}}R_{{mu nu}}, not np.trace(R)."
         )
 
-    LHS = RG_munu - 0.5 * g * (RG - 2.0 * Lambda_G)
+    # Eq. (66) symmetrizes R_{G(mu nu)}, D_{(mu nu)}, and T_{(mu nu)}:
+    # [G_(1)]^rho_mu R_{rho nu} need not be symmetric when G_(1) and R do not commute.
+    RG_sym = 0.5 * (RG_munu + RG_munu.T)
+    LHS = RG_sym - 0.5 * g * (RG - 2.0 * Lambda_G)
 
     if D is not None:
-        LHS = LHS + np.asarray(D, dtype=float)
+        D_arr = np.asarray(D, dtype=float)
+        LHS = LHS + 0.5 * (D_arr + D_arr.T)
 
     if T is not None and kappa is not None:
-        LHS = LHS - kappa * np.asarray(T, dtype=float)
+        T_arr = np.asarray(T, dtype=float)
+        LHS = LHS - kappa * 0.5 * (T_arr + T_arr.T)
     elif T is not None:
         raise ValueError("T supplied without kappa = alpha/beta")
 
@@ -1085,80 +1082,44 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     box_G0 = float(np.einsum("mn,mn->", g_inv_jet.f, hess_G0))
 
     # --- sector 1 -------------------------------------------------------
-    # Theta_(1) is (1,1). Lower the upper index so the covariant derivatives
-    # act uniformly on a (0,2) tensor.
+    # Field block 1 is a (1,1) tensor A^u_v (first index upper, second lower).
+    # Note: when assembling [P1] Eq. (66)-(68), pass G = gfield_jets_from_theta(curv, theta),
+    # NOT raw Theta = G^{-1}.
     Th1 = theta[1]
 
-    # first covariant derivatives, then second, then contract. Theta_(1) is a
-    # (1,1) tensor, so both derivative levels act on it in that form.
-    cov1_Th1 = [_cov_deriv_mixed_jet(Th1, gamma, a) for a in range(d)]
-    box_G1_mixed = np.zeros((d, d), dtype=object)
-    #   divdiv_G1 = nabla^rho nabla_eta [G_(1)]_(rho eta)
+    # First covariant derivatives S_b = nabla_b A (a (1,2) tensor carrying the
+    # lower derivative index b), then full second covariant derivatives:
     #
-    # With [G_(1)] mixed and the two lower indices in Eq. (68) obtained by
-    # lowering its single upper index, [G_(1)]_{rho eta} = g_{rho tau}
-    # [G_(1)]^tau{}_eta, so
+    #   (nabla_a nabla_b A)^u_v = (nabla_a^{1,1} S_b)^u_v - Gamma^lam_{a b} (S_lam)^u_v
     #
-    #   g^{rho a} g^{eta b} nabla_a nabla_b (g_{rho tau} [G_(1)]^tau{}_eta)
-    #     = g^{eta b} nabla_a nabla_b [G_(1)]^a{}_eta
-    #
-    # i.e. ONLY THE SECOND SLOT is raised, by the OUTER derivative index, and the
-    # first slot is locked to the inner derivative index. The previous version
-    # raised BOTH slots (two metric factors), which is a different tensor -- and
-    # the sign of the difference is not accidental, since eta^{00} = -1. See
-    # docs/validation.md I.8.
-    divdiv1 = 0.0
-    for rho in range(d):
-        for sig in range(d):
-            c2 = _cov_deriv_mixed_jet(cov1_Th1[rho], gamma, sig)
-            for mu in range(d):
-                for nu in range(d):
-                    box_G1_mixed[mu, nu] = _add_scaled(
-                        box_G1_mixed[mu, nu],
-                        _entry(c2, mu, nu),
-                        float(g_inv_jet.f[rho, sig]),
-                    )
-            for eta in range(d):
-                divdiv1 += float(g_inv_jet.f[sig, eta]) * float(_entry(c2, rho, eta).f)
+    # The -Gamma^lam_{a b} S_lam term acts on the first derivative index b and
+    # MUST be included. It cancels identically in the commutator [nabla_a, nabla_b]
+    # (since Gamma is symmetric in a,b) and vanishes on flat space or covariantly
+    # constant fields, which is why dropping it escaped earlier checks while
+    # breaking div(LHS) = 0 on curved backgrounds with varying G.
+    cov1_Th1 = [_cov_deriv_mixed_jet(Th1, gamma, b) for b in range(d)]
+    cov1_Th1_f = np.stack([c.f for c in cov1_Th1])  # (d, d, d): [b, u, v]
+    cov2_Th1 = np.empty((d, d, d, d))  # [a, b, u, v] = (nabla_a nabla_b A)^u_v
+    for a in range(d):
+        for b in range(d):
+            val = _cov_deriv_mixed_jet(cov1_Th1[b], gamma, a).f
+            cov2_Th1[a, b] = val - np.einsum("l,luv->uv", gam_plain[:, a, b], cov1_Th1_f)
 
-    # ---- the two sector-1 terms Eq. (68) writes with COVARIANT slots --------
-    #
-    # On a FLAT background Gamma = 0 and nabla = d, so each term of Eq. (68) has
-    # a hand-computable value and the index structure can be checked exactly
-    # (scripts/audit_known_answers.py section J). That test says the code was
-    # right about divdiv_G1, term5 and term6, and wrong about these two.
-    #
-    # box_G1: the box above is Box[G_(1)] in MIXED form, Box G^tau{}_nu.
-    # Eq. (68) uses the COVARIANT [G_(1)]_{mu nu} = g_{mu tau} G^tau{}_nu and g
-    # is covariantly constant, so the lowering commutes with the box:
-    #
-    #     Box [G_(1)]_{mu nu} = g_{mu tau} (Box G^tau{}_nu)
-    #
-    # Dropping that factor is a SIGN ERROR in the time row, not a factor of O(1),
-    # because g_{00} = -1. Measured on flat space: code (-0.6, 1.8) against the
-    # paper's (+0.6, -1.8) in row 0.
-    box_G1 = np.asarray(g_jet.f, dtype=float) @ _jet_matrix_values(box_G1_mixed)
+    g_vals = np.asarray(g_jet.f, dtype=float)
+    g_inv_vals = np.asarray(g_inv_jet.f, dtype=float)
 
-    # div2_G1:  div2_G1_{nu mu} = nabla^rho nabla_nu [G_(1)]_(rho mu)
-    #
-    # This term has ONE FREE DERIVATIVE INDEX (nu), not two. It is also NOT the
-    # symmetrised box: writing [G_(1)]_{rho mu} = g_{rho tau}[G_(1)]^tau{}_mu and
-    # using nabla g = 0,
-    #
-    #     g^{rho a} nabla_a nabla_nu (g_{rho tau} [G_(1)]^tau{}_mu)
-    #         = nabla_a nabla_nu [G_(1)]^a{}_mu
-    #
-    # so the metric factor CANCELS and there is no slot symmetrisation. The
-    # previous version contracted BOTH derivative indices through g^{rho sig} and
-    # symmetrised the slots, which made it identically equal to box_G1 (measured
-    # difference 0.000e+00), collapsing Eq. (68)'s terms 2 and 3 into
-    # -Box + (1/2)Box = -(1/2)Box.
-    div2_G1 = np.zeros((d, d))
-    for nu in range(d):
-        for a in range(d):
-            c2 = _cov_deriv_mixed_jet(cov1_Th1[nu], gamma, a)   # nabla_a nabla_nu
-            for mu in range(d):
-                div2_G1[nu, mu] += _entry(c2, a, mu).f
+    # box_G1_{mu nu} = g_{mu tau} g^{a b} (nabla_a nabla_b G1)^tau_nu
+    box_G1_mixed = np.einsum("ab,abuv->uv", g_inv_vals, cov2_Th1)
+    box_G1 = g_vals @ box_G1_mixed
+
+    # divdiv_G1 = g^{rho a} g^{eta b} nabla_a nabla_b (g_{rho tau} G1^tau_eta)
+    #           = g^{b eta} (nabla_a nabla_b G1)^a_eta
+    divdiv1 = float(np.einsum("be,abae->", g_inv_vals, cov2_Th1))
+
+    # div2_G1_{nu mu} = nabla^rho nabla_{(nu} [G_(1)]_{rho mu)}
+    #                 = (1/2)[(nabla_a nabla_nu G1)^a_mu + (nabla_a nabla_mu G1)^a_nu]
+    div2_unsym = np.einsum("anam->nm", cov2_Th1)
+    div2_G1 = 0.5 * (div2_unsym + div2_unsym.T)
 
     out = {
         "box_G0": box_G0,
@@ -1169,64 +1130,28 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     }
 
     # --- sector 2 -------------------------------------------------------
-    # Theta_(2) is a (0,4) tensor, so Eq. (68)'s sector-2 terms act on the
-    # covariant 4-tensor, not on the flattened m x m matrix.
-    #
+    # Field block "2_cov" is a (0,4) tensor T_{m r n e}.
     #   term5      = nabla^eta nabla^rho [G_(2)]_{mu rho nu eta}
     #   term6      = nabla^rho nabla^eta [G_(2)]_{eta mu rho nu}
     #   commutator = (1/2)[nabla^rho, nabla^eta][G_(2)]_{rho eta mu nu}
     Th2 = theta["2_cov"]
-    cov1 = [_cov_deriv_4tensor_jet(Th2, gamma, a) for a in range(d)]
-    cov2 = {}
-    for rho in range(d):
-        for sig in range(d):
-            cov2[(rho, sig)] = _cov_deriv_4tensor_jet(cov1[rho], gamma, sig)
+    cov1 = [_cov_deriv_4tensor_jet(Th2, gamma, b) for b in range(d)]
+    cov1_f = np.stack([c.f for c in cov1])  # (d, d, d, d, d): [b, m, r, n, e]
 
-    term5 = np.zeros((d, d), dtype=object)
-    term6 = np.zeros((d, d), dtype=object)
-    commut = np.zeros((d, d), dtype=object)
-    # Both terms carry TWO RAISED derivative indices, so both need a metric
-    # factor:
-    #
-    #   term5_{mu nu} = g^{eta a} g^{rho b} (nabla_a nabla_b T)_{mu rho nu eta}
-    #   term6_{mu nu} = g^{rho a} g^{eta b} (nabla_a nabla_b T)_{eta mu rho nu}
-    #
-    # The previous version supplied only ONE factor (`g^{sig e}`) and identified
-    # the other derivative index with its own slot, which is wrong even on flat
-    # space, where g^{00} = -1. Caught by an independent finite-difference
-    # evaluation of the same contraction: 1.167e-3 versus 2.800e-3 on FRW and
-    # 5.96e-5 versus 1.303e-3 on Schwarzschild, with the SAME cov2 input, so the
-    # discrepancy was in the contraction and not in the derivative.
-    # See docs/validation.md I.4.
-    C = np.empty((d, d) + (d, d, d, d))
+    # C[a, b, m, r, n, e] = (nabla_a nabla_b T)_{m r n e}, including the
+    # -Gamma^lam_{a b} (nabla_lam T)_{m r n e} connection term on index b.
+    C = np.empty((d, d, d, d, d, d))
     for a in range(d):
         for b in range(d):
-            C[a, b] = cov2[(b, a)].f          # (nabla_a nabla_b T)_{abce}
-    g_inv_vals = np.asarray(g_inv_jet.f, dtype=float)
+            val = _cov_deriv_4tensor_jet(cov1[b], gamma, a).f
+            C[a, b] = val - np.einsum("l,lmrne->mrne", gam_plain[:, a, b], cov1_f)
+
     # term5: C[a, b, mu, rho, nu, eta] contracted with g^{eta a} g^{rho b}
     term5 = np.einsum("ea,rb,abmrne->mn", g_inv_vals, g_inv_vals, C)
     # term6: C[a, b, eta, mu, rho, nu] contracted with g^{rho a} g^{eta b}
     term6 = np.einsum("ra,eb,abemrn->mn", g_inv_vals, g_inv_vals, C)
-
-    #   commutator_{mu nu} = (1/2) g^{rho a} g^{eta b}
-    #       ( (nabla_a nabla_b T)_{rho eta mu nu} - (nabla_b nabla_a T)_{rho eta mu nu} )
-    #
-    # i.e. half the antisymmetrised second covariant derivative. NOTE: this is
-    # identically ZERO on every background measured so far (FRW and
-    # Schwarzschild, to 0.0). That is suspicious enough to flag: either the
-    # background symmetry makes it vanish, or the index structure here is wrong
-    # in a way that cancels. It is left as measured rather than "fixed" without
-    # evidence, and it is recorded as an open question in docs/validation.md I.5.
-    Crefresh = np.empty((d, d) + (d, d, d, d))
-    for a in range(d):
-        for b in range(d):
-            Crefresh[a, b] = cov2[(b, a)].f
-    Canti = Crefresh - np.swapaxes(np.transpose(Crefresh, (1, 0, 2, 3, 4, 5)), 2, 2)
-    # build the antisymmetrised block explicitly, index order (a, b, rho, eta, mu, nu)
-    Canti = np.empty((d, d, d, d, d, d))
-    for a in range(d):
-        for b in range(d):
-            Canti[a, b] = cov2[(b, a)].f - cov2[(a, b)].f
+    # commutator: (1/2) g^{rho a} g^{eta b} (C[a, b, rho, eta, mu, nu] - C[b, a, rho, eta, mu, nu])
+    Canti = C - np.swapaxes(C, 0, 1)
     commut = 0.5 * np.einsum("ra,eb,abremn->mn", g_inv_vals, g_inv_vals, Canti)
 
     out["term5"] = term5

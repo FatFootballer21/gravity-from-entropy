@@ -111,13 +111,13 @@ def _run(rng: np.random.Generator):
     expected = {}
     expected["hess_G0"] = d0
     expected["box_G0"] = np.einsum("mn,mn->", ETA_INV, d0)
-    # div2_G1_{nu mu} = g^{rho a} d_a d_nu [G_(1)]_{rho mu}
-    #                 = d_a d_nu [G_(1)]^a{}_mu   (the metric cancels)
+    # div2_G1_{nu mu} = g^{rho a} d_a d_{(nu} [G_(1)]_{|rho| mu)}
+    #                 = (1/2)(d_a d_nu [G_(1)]^a{}_mu + d_a d_mu [G_(1)]^a{}_nu)
     div2 = np.zeros((D, D))
     for nu in range(D):
         for mu in range(D):
             div2[nu, mu] = sum(d1[a, mu, a, nu] for a in range(D))
-    expected["div2_G1"] = div2
+    expected["div2_G1"] = 0.5 * (div2 + div2.T)
     # box_G1_{mu nu} = eta^{rho sig} d_sig d_rho (eta_{mu tau} [G_(1)]^tau{}_nu)
     box1 = np.zeros((D, D))
     for mu in range(D):

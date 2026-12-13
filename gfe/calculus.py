@@ -128,15 +128,14 @@ def christoffel_from_metric(
         gg = np.asarray(metric_fn(c), dtype=float)
         ggi = np.linalg.inv(gg)
         ddg = np.zeros((d, d, d))
-        for s in range(d):
-            for t in range(d):
-                cc = c.copy()
-                cc[t] += h
-                gp_ = np.asarray(metric_fn(cc), dtype=float)
-                cc = c.copy()
-                cc[t] -= h
-                gm_ = np.asarray(metric_fn(cc), dtype=float)
-                ddg[t] = (gp_ - gm_) / (2.0 * h)
+        for t in range(d):
+            cc = c.copy()
+            cc[t] += h
+            gp_ = np.asarray(metric_fn(cc), dtype=float)
+            cc = c.copy()
+            cc[t] -= h
+            gm_ = np.asarray(metric_fn(cc), dtype=float)
+            ddg[t] = (gp_ - gm_) / (2.0 * h)
         gam = np.zeros((d, d, d))
         for lam in range(d):
             for mu in range(d):
@@ -292,7 +291,7 @@ def codifferential_2form(
 
     nabla_Z = covariant_derivative_2form(Z, dZ, gamma)  # nabla_rho Z_{mu nu}
 
-    out = np.zeros(d, dtype=Z.dtype)
+    out = np.zeros(d, dtype=nabla_Z.dtype)
     for mu in range(d):
         acc = 0.0
         for rho in range(d):
@@ -338,29 +337,18 @@ def dirac_operator_action(
     omega = np.asarray(omega)
     domega = np.asarray(domega)
     zeta = np.asarray(zeta)
-    d = omega.shape[0]
+    dphi = np.asarray(dphi)
 
-    # 0-form: delta(omega)
-    omega_up = np.zeros(d, dtype=omega.dtype)
-    for mu in range(d):
-        for nu in range(d):
-            omega_up[mu] += g_inv[mu, nu] * omega[nu]
-    domega_up = np.zeros((d, d), dtype=omega.dtype)
-    for mu in range(d):
-        for nu in range(d):
-            acc = np.asarray(domega[mu, nu])
-            for sig in range(d):
-                acc += gamma[nu, mu, sig] * omega_up[sig]
-            domega_up[mu, nu] = acc
-    block0 = codifferential_1form(omega_up, domega_up, gamma)
+    # 0-form: delta(omega) = -nabla_mu omega^mu = -g^{mu nu} nabla_mu omega_nu.
+    # Contracting g_inv with covariant_derivative_1form avoids both missing the
+    # metric factor on domega and double-counting Gamma inside codifferential_1form.
+    nabla_omega = covariant_derivative_1form(omega, domega, gamma)
+    block0 = -np.einsum("mn,mn->", g_inv, nabla_omega)
 
-    # 1-form: d(phi) - delta(zeta)
-    grad_phi = np.zeros(d, dtype=complex)
-    for mu in range(d):
-        for nu in range(d):
-            grad_phi[mu] += g_inv[mu, nu] * dphi[nu]
-    minus_delta_zeta = codifferential_2form(zeta, dzeta, gamma, g_inv) * (-1.0)
-    block1 = grad_phi - minus_delta_zeta
+    # 1-form (covariant): (d(phi) + delta(zeta))_mu = d_mu phi - nabla^rho zeta_{rho mu}.
+    # codifferential_2form already carries sign = -1 (returns (delta zeta)_mu = -nabla^rho zeta_{rho mu}),
+    # and both terms are covariant 1-forms (lower index mu).
+    block1 = dphi.astype(complex) + codifferential_2form(zeta, dzeta, gamma, g_inv)
 
     # 2-form: d(omega)
     block2 = exterior_derivative_1form(omega, domega)

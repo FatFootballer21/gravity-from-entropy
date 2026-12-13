@@ -599,31 +599,51 @@ def test_sector_two_second_derivative_of_the_form_metric_is_exactly_zero():
 
 
 def test_sector_two_second_derivative_is_nonzero_for_a_non_metric_block():
-    """Companion: the machinery is NOT trivially zero.
+    """Companion: the machinery is NOT trivially zero, AND respects Bianchi on Schwarzschild.
 
-    With `Theta_(2) = g_(2) - beta R_(2)` the block is no longer covariantly
-    constant, so term5 must be measurably nonzero. Without this, the exact-zero
-    test above could pass on code that returns zeros unconditionally.
+    1. On Ricci-flat Schwarzschild, Theta_(2) = g_(2) - beta R_(2) has
+       nabla^rho R_{mu rho nu eta} = nabla_nu R_{mu eta} - nabla_eta R_{mu nu} = 0
+       by the contracted second Bianchi identity, so term5(Theta_(2)) = 0
+       identically. (Previously this returned a spurious nonzero because the
+       second covariant derivative dropped -Gamma^lam_{ab} nabla_lam T.)
+    2. On non-Ricci-flat FRW (and for the nonlinear inverse G_(2) = Theta_(2)^{-1}
+       on Schwarzschild at O(beta^2)), term5 is genuinely nonzero, confirming
+       the machinery does not return zeros unconditionally.
     """
-    em = schwarzschild_exact(1.0)
-    pt = np.array([0.0, 4.0, 1.1, 0.3])
+    from gfe.jet import (
+        _jet_matrix, constant, covariant_form_metric_jet, curvature_jet,
+        gfield_jets_from_theta, theta_jets,
+    )
+
     d = 4
     beta = 1e-2
-
-    from gfe.jet import covariant_form_metric_jet, covariant_riemann_jet, curvature_jet
-    from gfe.jet import Jet, _jet_matrix, constant, theta_jets
-
-    curv = curvature_jet(em, pt)
     zero_matter = {
         0: constant(0.0, d),
         1: _jet_matrix(np.zeros((d, d)), d),
         2: _jet_matrix(np.zeros((d, d, d, d)), d),
     }
-    theta = theta_jets(curv, zero_matter, 0.0, beta)
-    assert np.max(np.abs(theta["2_cov"].f - covariant_form_metric_jet(curv["g"]).f)) > 1e-3
 
-    out = second_derivs_from_theta_jets(em, pt, theta)
-    assert np.max(np.abs(out["term5"])) > 1e-12
+    # (a) Schwarzschild: contracted second Bianchi forces term5(g2 - beta R2) = 0,
+    #     while nonlinear G_(2) = Theta_(2)^{-1} has a nonzero O(beta^2) term5.
+    em_sch = schwarzschild_exact(1.0)
+    pt_sch = np.array([0.0, 4.0, 1.1, 0.3])
+    curv_sch = curvature_jet(em_sch, pt_sch)
+    theta_sch = theta_jets(curv_sch, zero_matter, 0.0, beta)
+    assert np.max(np.abs(theta_sch["2_cov"].f - covariant_form_metric_jet(curv_sch["g"]).f)) > 1e-3
+    out_sch_th = second_derivs_from_theta_jets(em_sch, pt_sch, theta_sch)
+    assert np.max(np.abs(out_sch_th["term5"])) < 1e-12
+
+    G_sch = gfield_jets_from_theta(curv_sch, theta_sch)
+    out_sch_G = second_derivs_from_theta_jets(em_sch, pt_sch, G_sch)
+    assert np.max(np.abs(out_sch_G["term5"])) > 1e-8
+
+    # (b) FRW power-law (non-Ricci-flat): term5(Theta_(2)) is O(beta) and nonzero.
+    em_frw = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+    pt_frw = np.array([2.0, 0.3, 0.2, 0.1])
+    curv_frw = curvature_jet(em_frw, pt_frw)
+    theta_frw = theta_jets(curv_frw, zero_matter, 0.0, beta)
+    out_frw = second_derivs_from_theta_jets(em_frw, pt_frw, theta_frw)
+    assert np.max(np.abs(out_frw["term5"])) > 1e-4
 
 
 def test_second_covariant_derivative_matches_finite_differences():

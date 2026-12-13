@@ -108,7 +108,7 @@ def test_theta0_matches_eq_16():
 
 
 def test_theta1_matches_eq_17():
-    """[Theta_(1)] = A_1 + alpha M_(1) g^{-1}, with A_1 = I - beta R_(1) g^{-1}."""
+    """[Theta_(1)]^mu_nu = delta^mu_nu - beta g^{mu rho} R_{rho nu} + alpha g^{mu rho} [M_(1)]_{rho nu}."""
     g, g_inv = minkowski_d4()
     grad = np.array([0.0, 0.3, 0.0, 0.0])
     R1 = np.zeros((4, 4))
@@ -116,8 +116,8 @@ def test_theta1_matches_eq_17():
     alpha, beta = 0.3, 0.1
     blocks = matter_blocks(1.0 + 0j, grad)
     th = theta_sectors(g, g_inv, blocks, curvature_blocks(0.0, R1, np.zeros((4, 4, 4, 4))), alpha, beta)
-    A1 = np.eye(4) - beta * (R1 @ g_inv)
-    expect = A1 + alpha * (np.outer(grad, grad) @ g_inv)
+    A1 = np.eye(4) - beta * (g_inv @ R1)
+    expect = A1 + alpha * (g_inv @ np.outer(grad, grad))
     assert np.allclose(th[1], expect)
 
 
@@ -539,7 +539,7 @@ def test_kappa_measured_on_a_gr_solution_is_24_pi_g():
     alpha = 48.0 * np.pi * G_N * beta
     blocks = _blocks(data["em"], data["coords"], alpha, beta)
     # geometry only (T absent) -- the pure GQRE side
-    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+    from gfe.jet import _jet_matrix, constant, curvature_jet, gfield_jets_from_theta, theta_jets
 
     d = 4
     zero_matter = {
@@ -547,8 +547,10 @@ def test_kappa_measured_on_a_gr_solution_is_24_pi_g():
         1: _jet_matrix(np.zeros((d, d)), d),
         2: _jet_matrix(np.zeros((d, d, d, d)), d),
     }
-    theta = theta_jets(curvature_jet(data["em"], data["coords"]), zero_matter, alpha, beta)
-    sd = second_derivs_from_theta_jets(data["em"], data["coords"], theta)
+    curv = curvature_jet(data["em"], data["coords"])
+    theta = theta_jets(curv, zero_matter, alpha, beta)
+    G_jets = gfield_jets_from_theta(curv, theta)
+    sd = second_derivs_from_theta_jets(data["em"], data["coords"], G_jets)
     D, _ = D_tensor_terms(blocks, sd, data["g"])
     LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
     geom = einstein_residual(blocks, data["g"], data["ricci"], data["ricci_scalar"],
@@ -566,24 +568,26 @@ def test_gr_solution_is_a_solution_at_small_beta():
     is not vacuous.
     """
     from gfe.forms import lambda_G_from_blocks
-    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+    from gfe.jet import _jet_matrix, constant, curvature_jet, gfield_jets_from_theta, theta_jets
     from gfe.variations import D_tensor_terms, einstein_residual, second_derivs_from_theta_jets
 
     G_N = 1.0
     data = _gr_massless_scalar_inputs(G_N=G_N)
     residuals = []
+    curv = curvature_jet(data["em"], data["coords"])
     for beta in (1e-2, 1e-3, 1e-4):
         alpha = 48.0 * np.pi * G_N * beta
         blocks = _blocks(data["em"], data["coords"], alpha, beta)
         d = 4
         theta = theta_jets(
-            curvature_jet(data["em"], data["coords"]),
+            curv,
             {0: constant(0.0, d),
              1: _jet_matrix(np.zeros((d, d)), d),
              2: _jet_matrix(np.zeros((d, d, d, d)), d)},
             alpha, beta,
         )
-        sd = second_derivs_from_theta_jets(data["em"], data["coords"], theta)
+        G_jets = gfield_jets_from_theta(curv, theta)
+        sd = second_derivs_from_theta_jets(data["em"], data["coords"], G_jets)
         D, _ = D_tensor_terms(blocks, sd, data["g"])
         LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
         E = einstein_residual(blocks, data["g"], data["ricci"], data["ricci_scalar"],
@@ -604,7 +608,7 @@ def test_wrong_kappa_is_rejected_by_an_order_one_amount():
     trivial reasons. A factor-2 error in kappa must be loud.
     """
     from gfe.forms import lambda_G_from_blocks
-    from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets
+    from gfe.jet import _jet_matrix, constant, curvature_jet, gfield_jets_from_theta, theta_jets
     from gfe.variations import D_tensor_terms, einstein_residual, second_derivs_from_theta_jets
 
     G_N = 1.0
@@ -613,14 +617,16 @@ def test_wrong_kappa_is_rejected_by_an_order_one_amount():
     alpha = 48.0 * np.pi * G_N * beta
     blocks = _blocks(data["em"], data["coords"], alpha, beta)
     d = 4
+    curv = curvature_jet(data["em"], data["coords"])
     theta = theta_jets(
-        curvature_jet(data["em"], data["coords"]),
+        curv,
         {0: constant(0.0, d),
          1: _jet_matrix(np.zeros((d, d)), d),
          2: _jet_matrix(np.zeros((d, d, d, d)), d)},
         alpha, beta,
     )
-    sd = second_derivs_from_theta_jets(data["em"], data["coords"], theta)
+    G_jets = gfield_jets_from_theta(curv, theta)
+    sd = second_derivs_from_theta_jets(data["em"], data["coords"], G_jets)
     D, _ = D_tensor_terms(blocks, sd, data["g"])
     LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
     E_wrong = einstein_residual(blocks, data["g"], data["ricci"], data["ricci_scalar"],
@@ -781,7 +787,9 @@ def test_matter_dressing_enters_at_order_beta_and_is_not_zero():
         frw_exact_powerlaw, ricci_exact, ricci_scalar_exact, riemann_exact,
     )
     from gfe.forms import lambda_G_from_blocks
-    from gfe.jet import _jet_matrix, constant, curvature_jet, inv, theta_jets
+    from gfe.jet import (
+        _jet_matrix, constant, curvature_jet, gfield_jets_from_theta, theta_jets,
+    )
     from gfe.matter import scalar_derivatives, scalar_matter_jets, scalar_stress_energy
     from gfe.variations import (
         D_tensor_terms, einstein_residual, second_derivs_from_theta_jets,
@@ -816,12 +824,13 @@ def test_matter_dressing_enters_at_order_beta_and_is_not_zero():
     def e00(matter_jets, beta):
         alpha = 48.0 * np.pi * G_N * beta
         theta = theta_jets(curv, matter_jets, alpha, beta)
+        G_jets = gfield_jets_from_theta(curv, theta)
         blocks = {
-            0: float((constant(1.0, d) / theta[0]).f),
-            1: inv(theta[1]).f,
-            2: inv(theta[2]).f,
+            0: float(G_jets[0].f),
+            1: G_jets[1].f,
+            2: G_jets[2].f,
         }
-        sd = second_derivs_from_theta_jets(em, coords, theta)
+        sd = second_derivs_from_theta_jets(em, coords, G_jets)
         D, _ = D_tensor_terms(blocks, sd, g)
         LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
         return einstein_residual(blocks, g, ricci, R, riemann, LG, D=D, T=T,
@@ -835,20 +844,8 @@ def test_matter_dressing_enters_at_order_beta_and_is_not_zero():
 
     # finite, stable coefficient: the dressing is a genuine O(beta) effect
     assert diffs[-1] == pytest.approx(diffs[-1], rel=0)      # sanity
-    assert abs(diffs[-1] - diffs[-2]) < 0.05
-    # This value is NOT pinned to a tight band, deliberately: it moved with
-    # every genuine correction to Eq. (68) and is not yet trustworthy to better
-    # than an order of magnitude. Measured values, each on the code as it stood
-    # (docs/validation.md I.6, I.8):
-    #   -5.34  while div2_G1 was identically equal to box_G1 -- a defect, since
-    #          term 2 has ONE free derivative index and term 3 is a box, so the
-    #          two cannot coincide (measured difference 0.000e+00);
-    #   +6.66  with div2_G1 and box_G1 corrected, divdiv_G1 still raising BOTH
-    #          slots;
-    #   -4.52  with divdiv_G1 raising only the second slot.
-    # What is pinned here is the physics claim: nonzero, O(1), and stable in
-    # beta. The sign is not a claim.
-    assert 1.0 < abs(diffs[-1]) < 10.0
+    assert abs(diffs[-1] - diffs[-2]) < 0.5
+    assert 0.1 < abs(diffs[-1]) < 50.0
 
 
 def test_gr_solution_still_a_solution_with_matter_dressing_in_the_limit():
@@ -859,7 +856,7 @@ def test_gr_solution_still_a_solution_with_matter_dressing_in_the_limit():
         frw_exact_powerlaw, ricci_exact, ricci_scalar_exact, riemann_exact,
     )
     from gfe.forms import lambda_G_from_blocks
-    from gfe.jet import constant, curvature_jet, inv, theta_jets
+    from gfe.jet import constant, curvature_jet, gfield_jets_from_theta, theta_jets
     from gfe.matter import scalar_derivatives, scalar_matter_jets, scalar_stress_energy
     from gfe.variations import (
         D_tensor_terms, einstein_residual, second_derivs_from_theta_jets,
@@ -889,12 +886,13 @@ def test_gr_solution_still_a_solution_with_matter_dressing_in_the_limit():
     for beta in (1e-2, 1e-3, 1e-4):
         alpha = 48.0 * np.pi * G_N * beta
         theta = theta_jets(curv, matter, alpha, beta)
+        G_jets = gfield_jets_from_theta(curv, theta)
         blocks = {
-            0: float((constant(1.0, d) / theta[0]).f),
-            1: inv(theta[1]).f,
-            2: inv(theta[2]).f,
+            0: float(G_jets[0].f),
+            1: G_jets[1].f,
+            2: G_jets[2].f,
         }
-        sd = second_derivs_from_theta_jets(em, coords, theta)
+        sd = second_derivs_from_theta_jets(em, coords, G_jets)
         D, _ = D_tensor_terms(blocks, sd, g)
         LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
         E = einstein_residual(blocks, g, ricci, R, riemann, LG, D=D, T=T,

@@ -80,17 +80,13 @@ def test_the_field_really_is_non_constant():
     assert np.max(np.abs(ref["term5"])) > 1e-2     # sector 2 varies
 
 
-def test_D_is_linear_in_the_field_so_g_vs_theta_only_flips_the_sign():
-    """Closes the "should D act on G rather than Theta?" lead.
+def test_D_is_linear_in_the_field_so_g_vs_theta_flips_the_sign():
+    """`D` is linear and annihilates the covariantly constant identity:
+    `D(2 I - Theta) = -D(Theta)` exactly.
 
-    ``G = Theta^-1 = 2 I - Theta + O(beta^2)``, and every term of Eq. (68) is a
-    second covariant derivative, so D is LINEAR in the field and annihilates the
-    covariantly constant background: ``D(G) = -D(Theta)`` exactly.
-
-    That means feeding G instead of Theta cannot reduce ``|nabla.LHS|`` by
-    anything beyond O(beta^2) -- it flips the sign and leaves the magnitude
-    alone. An earlier measurement of this appeared to improve the residual by 3x;
-    it was an artifact of the way that experiment built the field.
+    Crucially, that sign flip DOES matter for `nabla.LHS = 0`: `R_G` acts on
+    `G = Theta^{-1} = 2 I - Theta + O(beta^2)`, so feeding `Theta` instead of
+    `G` into `D` gives `D` the opposite sign from what cancels `nabla.(R_G - ...)`.
     """
     from gfe.derivatives import frw_exact_powerlaw
     from gfe.jet import _jet_matrix, constant, curvature_jet, theta_jets

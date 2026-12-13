@@ -315,17 +315,17 @@ def eigenvalues(H: float, w: float, beta: float = 1.0, G: float = 1.0,
     which is already folded into `where_omega` -- that is exactly why `omega_4/beta
     = 2` rather than 1.
     """
-    # rho = 3 H^2 / (8 pi G) from the flat Friedmann equation.
-    rho = 3.0 * H * H / (8.0 * np.pi * G)
-
     # Curvature part: omega_k/beta, with the factor 2 for k >= 3.
     omega = curvature_omega(w)
     if include_matter:
+        # rho / H^2 = 3 / (8 pi G) from the flat Friedmann equation. Computing
+        # rho/H^2 directly avoids 0/0 -> NaN at H = 0.
+        rho_over_H2 = 3.0 / (8.0 * np.pi * G)
         # [M_(1)]_0^0 = (1/2)[-(1+w) + (1-w)/d] rho,  [M_(1)]_i^i = (1-w) rho/8,
         # d = 4; u_3, u_4 carry the same explicit factor 2.
-        m0 = 0.5 * (-(1.0 + w) + (1.0 - w) / 4.0) * rho
-        mi = 0.125 * (1.0 - w) * rho
-        matter = np.array([0.0, m0, mi, 0.0, 0.0]) / (H * H)
+        m0 = 0.5 * (-(1.0 + w) + (1.0 - w) / 4.0) * rho_over_H2
+        mi = 0.125 * (1.0 - w) * rho_over_H2
+        matter = np.array([0.0, m0, mi, 0.0, 0.0])
         matter[3] *= 2.0
         matter[4] *= 2.0
         omega = omega - area_law_free_coupling() * G * matter
@@ -342,7 +342,7 @@ def lagrangian_from_u(u) -> float:
             "1 - u_k must be positive for L to be defined; increase t (or "
             "decrease H). [A5]: the condition is t >> sqrt(omega_max)."
         )
-    return float(-np.sum(DEGENERACY * np.log(1.0 - u)))
+    return float(-np.sum(DEGENERACY * np.log1p(-u)))
 
 
 def modified_friedmann_u(H: float, w: float, beta: float = 1.0,
@@ -352,16 +352,20 @@ def modified_friedmann_u(H: float, w: float, beta: float = 1.0,
     `E = 2 beta Lambda_G = sum_k z_k [G_k - 1 - ln G_k]` with `G_k = 1/(1 - u_k)`
     ([A5] Eq. 330).
     """
+    from ..forms import kl_divergence_terms
+
     u = eigenvalues(H, w, beta=beta, G=G)
     L = lagrangian_from_u(u)
     Gk = 1.0 / (1.0 - u)
-    E = float(np.sum(DEGENERACY * (Gk - 1.0 - np.log(Gk))))
+    E = float(np.sum(DEGENERACY * kl_divergence_terms(Gk, " (FRW)")))
+    omega_pos = where_omega(w) * beta
+    omega_max = float(np.max(np.where(omega_pos > 0.0, omega_pos, 0.0)))
     return {
         "u": u,
         "L": L,
         "E": E,
         "x": 2.0 * beta * G * H * H,
-        "omega_max": float(np.max(np.where(np.asarray(u) > 0.0, u, 0.0))) / (H * H),
+        "omega_max": omega_max,
     }
 
 

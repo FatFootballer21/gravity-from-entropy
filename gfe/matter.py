@@ -205,12 +205,13 @@ def matter_blocks(
         name
         for name, val in (
             ("dphi", dphi),
-            ("domega", domega),
             ("gamma", gamma),
             ("g_inv", g_inv),
         )
         if val is None
     ]
+    if omega is not None and domega is None:
+        missing.insert(1, "domega")
     if missing:
         raise ValueError(
             "the general Dirac-Kahler branch needs " + ", ".join(missing) + "; "
@@ -218,30 +219,40 @@ def matter_blocks(
         )
 
     dphi_arr = np.asarray(dphi, dtype=complex)
-    domega_arr = np.asarray(domega, dtype=complex)
+    g_inv = np.asarray(g_inv, dtype=float)
 
-    # 0-form block of D|Phi>: delta omega.
-    zero_form = codifferential_1form(
-        _raise_1form(np.asarray(omega), g_inv),
-        _d_raised_1form(domega_arr, np.asarray(omega), gamma, g_inv, d),
-        gamma,
-    )
+    # 0-form and 2-form blocks of D|Phi>: delta omega and d omega.
+    if omega is not None:
+        omega_arr = np.asarray(omega, dtype=complex)
+        domega_arr = np.asarray(domega, dtype=complex)
+        # delta omega = -nabla_mu omega^mu = -g^{mu nu} nabla_mu omega_nu.
+        nabla_omega = covariant_derivative_1form(omega_arr, domega_arr, gamma)
+        zero_form = -np.einsum("mn,mn->", g_inv, nabla_omega)
+        two_form = exterior_derivative_1form(omega_arr, domega_arr)
+    else:
+        omega_arr = np.zeros(d, dtype=complex)
+        zero_form = 0.0j
+        two_form = np.zeros((d, d), dtype=complex)
 
-    # 1-form block of D|Phi>: d phi - delta zeta.
-    one_form = _raise_1form(dphi_arr, g_inv).astype(complex)
+    # 1-form block of D|Phi> (COVARIANT): (d phi + delta zeta)_mu = d_mu phi - nabla^rho zeta_{rho mu}.
+    # codifferential_2form already carries sign = -1 (returns -nabla^rho zeta_{rho mu}).
+    one_form = dphi_arr.copy()
     if zeta is not None:
         if dzeta is None:
             raise ValueError("zeta given but dzeta is None")
-        one_form = one_form - codifferential_2form(
-            np.asarray(zeta), np.asarray(dzeta), gamma, g_inv
+        zeta_arr = np.asarray(zeta, dtype=complex)
+        one_form = one_form + codifferential_2form(
+            zeta_arr, np.asarray(dzeta), gamma, g_inv
         )
+    else:
+        zeta_arr = None
 
-    # 2-form block of D|Phi>: d omega.
-    two_form = exterior_derivative_1form(np.asarray(omega), domega_arr)
-
+    # [P1] Eq. (36): Mtilde = D|Phi><Phi|D^dag + (m^2 + xi R)|Phi><Phi|, degree by degree.
     M0 = np.array([[U * abs(phi) ** 2 + abs(zero_form) ** 2]], dtype=complex)
-    M1 = np.outer(np.conj(one_form), one_form)
+    M1 = np.outer(np.conj(one_form), one_form) + U * np.outer(np.conj(omega_arr), omega_arr)
     M2 = np.einsum("mn,rs->mnrs", np.conj(two_form), two_form)
+    if zeta_arr is not None:
+        M2 = M2 + U * np.einsum("mn,rs->mnrs", np.conj(zeta_arr), zeta_arr)
     return {0: M0, 1: M1, 2: M2}
 
 
@@ -340,7 +351,8 @@ def scalar_euler_lagrange(em, coords, phi_of, m_sq: float = 0.0):
             for j in range(d)
         )
     )
-    return box, 2.0 * float(m_sq) * float(phi_of(coords))
+    # V(phi) = (1/2) m^2 phi^2 (matching scalar_stress_energy) => V'(phi) = m^2 phi.
+    return box, float(m_sq) * float(phi_of(coords))
 
 
 def scalar_derivatives(phi_expr, coords, symbols):
@@ -487,12 +499,19 @@ def _d_raised_1form(
 ) -> np.ndarray:
     """d_mu J^nu for J^nu = g^{nu lam} J_lam.
 
-    Because the metric is compatible, d_mu J^nu = g^{nu lam} nabla_mu J_lam.
+    By metric compatibility nabla_mu J^nu = g^{nu lam} nabla_mu J_lam, so
+    d_mu J^nu = g^{nu lam} nabla_mu J_lam - Gamma^nu_{mu sig} J^sig.
+    (Dropping the -Gamma term returns nabla_mu J^nu instead of d_mu J^nu,
+    which double-counts the connection when fed into codifferential_1form.)
     """
-    nabla_J = covariant_derivative_1form(np.asarray(J), np.asarray(dJ), gamma)
+    J_arr = np.asarray(J, dtype=complex)
+    g_inv = np.asarray(g_inv, dtype=float)
+    gamma = np.asarray(gamma, dtype=float)
+    J_up = _raise_1form(J_arr, g_inv)
+    nabla_J = covariant_derivative_1form(J_arr, np.asarray(dJ), gamma)
     out = np.empty((d, d), dtype=complex)
     for mu in range(d):
-        out[mu] = np.asarray(g_inv, dtype=float) @ nabla_J[mu]
+        out[mu] = g_inv @ nabla_J[mu] - np.einsum("ns,s->n", gamma[:, mu, :], J_up)
     return out
 
 
@@ -583,17 +602,19 @@ def theta_sectors(
     M0 = _real_block(matter[0], "0").reshape(())
     Th0 = np.array([[A0 + alpha * float(M0)]], dtype=float)
 
-    # Sector 1 -- Eq. (17): [A_1]^mu_nu + alpha (d^mu phibar)(d_nu phi), i.e.
-    # with one index raised. This is the convention [P1] Eq. (10) implies.
+    # Sector 1 -- Eq. (17): [Theta_(1)]^mu_nu = delta^mu_nu - beta g^{mu rho} R_{rho nu}
+    # + alpha g^{mu rho} [M_(1)]_{rho nu} (FIRST index UPPER, SECOND index LOWER).
     R1 = np.asarray(curvature[1], dtype=float)
-    A1 = np.eye(d) - beta * (R1 @ g_inv)
-    Th1 = A1 + alpha * (_real_block(matter[1], "1") @ g_inv)
+    A1 = np.eye(d) - beta * (g_inv @ R1)
+    Th1 = A1 + alpha * (g_inv @ _real_block(matter[1], "1"))
 
-    # Sector 2 -- Eq. (18): I_(2) - beta R_(2) g_(2)^{-1}
+    # Sector 2 -- Eq. (18): I_(2) - beta R_(2) g_(2)^{-1} + alpha M_(2) g_(2)^{-1}
     # COVARIANT 2-form metric: it pairs with the covariant Th2_cov below.
     g2 = covariant_form_metric(g)
     R2 = np.asarray(curvature[2], dtype=float)
     Th2_cov = g2 - beta * R2
+    if matter.get(2) is not None:
+        Th2_cov = Th2_cov + alpha * _real_block(matter[2], "2")
     # Flatten the covariant 2-form metric and the Theta block, then form
     # Theta_(2) g_(2)^{-1} in the canonical bivector basis.
     from .forms import flatten_2form
@@ -661,7 +682,12 @@ def dressed_current_rank_one(
     A1_inv = np.asarray(A1_inv, dtype=complex)
     c = grad_phi
 
-    X = complex(np.conj(c) @ A1_inv @ c)
+    # Sherman-Morrison for (A_1 + alpha conj(c) c^T)^{-1} c:
+    #   (A_1 + alpha u v^T)^{-1} c = A_1^{-1} c - alpha (v^T A_1^{-1} c) / (1 + alpha v^T A_1^{-1} u) A_1^{-1} u
+    # with u = conj(c), v^T = c^T => denominator uses c^T A_1^{-1} conj(c),
+    # which equals conj(c)^T A_1^{-1} c when A_1 is symmetric but differs for
+    # non-symmetric A_1 and complex c.
+    X = complex(c @ A1_inv @ np.conj(c))
     Y = complex(c @ A1_inv @ c)
     denom = 1.0 + alpha * X
     if abs(denom) < 1e-14:
@@ -672,7 +698,9 @@ def dressed_current_rank_one(
     return A1_inv @ c - (alpha * Y / denom) * (A1_inv @ np.conj(c))
 
 
-def matter_equation_splitting(div_J: complex, U: float, A0: float, phi: complex) -> dict:
+def matter_equation_splitting(
+    div_J: complex, U: float, A0: float, phi: complex, alpha: float = 1.0
+) -> dict:
     """The two conditions of [2611.09737] Eq. (20).
 
         div J - U phi / (A_0 + alpha U |phi|^2) = 0     (scalar equation)
@@ -683,7 +711,7 @@ def matter_equation_splitting(div_J: complex, U: float, A0: float, phi: complex)
     equation is *not* a single scalar equation, and truncating to a scalar-only
     variation would miss the closure condition.
     """
-    denom = A0 + U * abs(phi) ** 2
+    denom = A0 + alpha * U * abs(phi) ** 2
     if abs(denom) < 1e-300:
         raise ValueError("A_0 + alpha U |phi|^2 vanishes; scalar equation singular")
     return {"scalar_residual": div_J - U * phi / denom, "closure": "dJ = 0"}

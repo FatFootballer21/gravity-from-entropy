@@ -238,10 +238,13 @@ def flat_metric(d: int = 4) -> ExactMetric:
     def ddddmetric(coords):
         return np.zeros((d, d, d, d, d, d))
 
-    return ExactMetric(
+    em = ExactMetric(
         metric, dmetric, ddmetric, name=f"flat(d={d})",
         dddmetric=dddmetric, ddddmetric=ddddmetric,
     )
+    if d == 4:
+        return _attach_gamma_tables(em, "flat", [])
+    return em
 
 
 # --------------------------------------------------------------------------

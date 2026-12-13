@@ -77,13 +77,15 @@ def frw_lagrangian(u) -> float:
 
 def frw_internal_energy(u) -> float:
     """E = sum_k z_k [G_k - 1 - ln G_k] = 2 beta Lambda_G  ([P3] Eq. 33, 36-37)."""
+    from ..forms import kl_divergence_terms
+
     u = np.asarray(u, dtype=float).ravel()
     if u.size != 5:
         raise ValueError(f"FRW has 5 flattened modes, got {u.size}")
     if np.any(u >= 1.0):
         raise ValueError("mode has u_k >= 1; G_k not positive")
     G = 1.0 / (1.0 - u)
-    return float(np.sum(FRW_DEGENERACY * (G - 1.0 - np.log(G))))
+    return float(np.sum(FRW_DEGENERACY * kl_divergence_terms(G, " (FRW)")))
 
 
 def frw_k_temperatures(u) -> np.ndarray:

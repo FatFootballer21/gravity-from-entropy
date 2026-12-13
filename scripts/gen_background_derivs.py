@@ -136,56 +136,6 @@ def multi_indices(d: int, k: int):
 # --------------------------------------------------------------------------
 
 
-def _emit_function(spec) -> list[str]:
-    """One Python function computing a whole derivative table, CSE-compressed."""
-    name = spec["name"]
-    coords = spec["coords"]
-    params = spec["params"]
-    g = spec["g"]
-    d = len(coords)
-    args = list(coords) + list(params)
-
-    indices = list(multi_indices(d, ORDER))
-    entries = []  # flat list of (key, expr)
-    for idx in indices:
-        deriv = sp.diff(g, *[coords[i] for i in idx])
-        for mu in range(d):
-            for nu in range(d):
-                entries.append(((idx, mu, nu), sp.together(deriv[mu, nu])))
-
-    exprs = [e for _, e in entries]
-    # cse shares repeated subexpressions; far cheaper than simplify and
-    # sufficient because correctness comes from the symbolic source.
-    replacements, reduced = sp.cse(exprs, optimizations="basic")
-
-    out = []
-    out.append(f"def {name}_ddd(coords, params):")
-    out.append(f'    """d^3 g / dx^i dx^j dx^k for the {name} background."""')
-    if not any(reduced):
-        out.append("    return np.zeros((4, 4))")
-        out.append("")
-        return out
-
-    out.append("    t, r, theta, phi = coords" if d == 4 else "    _ = coords")
-    if params:
-        pnames = [_pname(p) for p in params]
-        out.append("    " + ", ".join(pnames) + " = params")
-    out.append("")
-    for sym, sub in replacements:
-        out.append(f"    {sym} = {sp.printing.lambdarepr.lambdarepr(sub)}")
-    out.append("")
-    out.append("    _zero = 0.0")
-    out.append("    if idx_sel == 0:")
-    out.append("        pass")
-    out.append("    return None")
-    out.append("")
-    return out
-
-
-def _pname(sym) -> str:
-    return str(sym)
-
-
 def build_module() -> str:
     """Emit a module with one function per background, returning a table."""
     lines = [
@@ -292,10 +242,16 @@ def main() -> int:
     args = ap.parse_args()
 
     text = build_module()
+    ctgt = ROOT / "gfe" / "backgrounds_christoffel.py"
+    ctext = build_christoffel_module()
     if args.check:
-        current = TARGET.read_text() if TARGET.exists() else ""
-        if current != text:
-            print(f"{TARGET} is stale; regenerate it", file=sys.stderr)
+        stale = []
+        if (TARGET.read_text() if TARGET.exists() else "") != text:
+            stale.append(str(TARGET))
+        if (ctgt.read_text() if ctgt.exists() else "") != ctext:
+            stale.append(str(ctgt))
+        if stale:
+            print(f"{', '.join(stale)} stale; regenerate", file=sys.stderr)
             return 1
         print("up to date")
         return 0
@@ -303,8 +259,6 @@ def main() -> int:
     TARGET.write_text(text)
     print(f"wrote {TARGET}")
 
-    ctgt = ROOT / "gfe" / "backgrounds_christoffel.py"
-    ctext = build_christoffel_module()
     ctgt.write_text(ctext)
     print(f"wrote {ctgt}")
     return 0

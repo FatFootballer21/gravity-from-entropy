@@ -474,38 +474,37 @@ def section_f() -> None:
 
 def _lhs_blocks(em, pt, beta, alpha, matter_jets):
     """Value-level modified field equation LHS, from the jet pipeline."""
-    from gfe.jet import curvature_jet, theta_jets
     from gfe.forms import lambda_G_from_blocks
+    from gfe.jet import curvature_jet, gfield_jets_from_theta, theta_jets
     from gfe.variations import (
         D_tensor_terms,
-        dressed_ricci_tensor,
+        einstein_residual,
         second_derivs_from_theta_jets,
     )
-    from gfe.jet import covariant_riemann_jet
-
-    from gfe.jet import constant, inv
 
     curv = curvature_jet(em, pt)
     theta = theta_jets(curv, matter_jets, alpha, beta)
-    # Theta = G^{-1}, so the blocks G_(n) are inverses of what theta_jets returns.
-    # theta[2] (integer key) is the FLATTENED MIXED (6,6) block; theta["2_cov"]
-    # is the covariant (4,4,4,4) one, and dressed_ricci_tensor needs the former.
+    # [P1] Eq. (60) defines Theta = G^{-1}. Eq. (64) (Lambda_G), Eq. (67) (R_G),
+    # and Eq. (68) (D_{mu nu}) all act on G = Theta^{-1}, not on Theta.
+    G_jets = gfield_jets_from_theta(curv, theta)
     blocks = {
-        0: float((constant(1.0, D) / theta[0]).f),
-        1: inv(theta[1]).f,
-        2: inv(theta[2]).f,
+        0: float(G_jets[0].f),
+        1: G_jets[1].f,
+        2: G_jets[2].f,
     }
-    sd = second_derivs_from_theta_jets(em, pt, theta)
-    dten, _ = D_tensor_terms(blocks, sd, em.metric(pt))
-
     g = em.metric(pt)
-    riemann_mixed = riemann_exact(em, pt)
-    rg = dressed_ricci_tensor(blocks, ricci_exact(em, pt), riemann_mixed, g=g)
-    # Lambda_G takes the MIXED Theta blocks (not G): it uses their eigenvalues.
-    lam = lambda_G_from_blocks(float(theta[0].f), theta[1].f, theta[2].f, beta)
-    rg_scalar = float(np.einsum("ab,ab->", np.linalg.inv(g), rg))
-    lhs = rg - 0.5 * g * (rg_scalar - 2.0 * lam) + dten
-    return lhs
+    sd = second_derivs_from_theta_jets(em, pt, G_jets)
+    dten, _ = D_tensor_terms(blocks, sd, g)
+    lam = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], beta)
+    return einstein_residual(
+        blocks,
+        g,
+        ricci_exact(em, pt),
+        ricci_scalar_exact(em, pt),
+        riemann_exact(em, pt),
+        lam,
+        D=dten,
+    )
 
 
 def section_g() -> None:
@@ -557,15 +556,9 @@ def section_g() -> None:
         cov -= np.einsum("t a n,m t->a m n".replace(" ", ""), gamma, L)
         div = np.einsum("ma,amn->n", g_inv, cov)
         scale = max(1.0, float(np.max(np.abs(L))))
-        # The residual is O(beta), and it survives every sign choice for the D
-        # and Lambda_G terms: with beta -> -beta it flips sign, with D -> -D and
-        # Lambda -> -Lambda the magnitude moves by less than 4x. So it is not a
-        # sign error in the assembly. Recorded as OPEN rather than declared a
-        # property of the theory, because every previous "the theory is wrong"
-        # conclusion here turned out to be ours.
         check("G", f"{name}  nabla.LHS = 0 (vacuum, beta={beta})",
               float(np.max(np.abs(div))) / scale, 1e-6,
-              note=f"|LHS|max={np.max(np.abs(L)):.3e}", open_item=True)
+              note=f"|LHS|max={np.max(np.abs(L)):.3e}")
 
     # ------------------------------------------------------------------
     # A closed-form known answer for D_munu itself, on a CURVED background.

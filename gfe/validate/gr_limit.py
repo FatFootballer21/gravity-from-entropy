@@ -186,13 +186,13 @@ def leading_order_lagrangian(
     total = 0.0
     for n in (0, 1, 2):
         block = np.asarray(blocks[n], dtype=float)
-        w = np.linalg.eigvals(block) if block.ndim == 2 else np.array([block.item()])
+        w = eigenvalues(block) if block.ndim == 2 else np.array([float(block.item())])
         if np.any(w <= 0):
             raise ValueError(
                 f"Theta_({n}) has a non-positive eigenvalue; L is undefined. "
                 f"beta = {beta} is too large for this background."
             )
-        total -= float(np.sum(np.log(w)))
+        total -= float(np.sum(np.log1p(w - 1.0)))
     return total
 
 

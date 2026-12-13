@@ -43,6 +43,7 @@ __all__ = [
     "gqre_lagrangian",
     "lambda_G",
     "lambda_G_from_blocks",
+    "kl_divergence_terms",
 ]
 
 # Eigenvalues are clipped here before taking logs. In the physical regime
@@ -267,11 +268,39 @@ def gqre_lagrangian_logdet(
     return L
 
 
+def kl_divergence_terms(w: np.ndarray, where: str = "") -> np.ndarray:
+    """Compute `w - 1 - ln(w)` without catastrophic cancellation near `w = 1`.
+
+    For `eps = w - 1` with `|eps| < 1e-4`, `eps - log1p(eps)` loses up to all
+    float64 digits to cancellation; the alternating series
+    `eps^2 * (1/2 - eps/3 + eps^2/4 - eps^3/5 + eps^4/6)` has truncation error
+    `< 1e-28` at `|eps| = 1e-4` and preserves full precision down to `eps = 0`.
+    """
+    w = np.asarray(w, dtype=float)
+    if np.any(w < EIG_TOL):
+        i = int(np.argmin(w))
+        raise ValueError(
+            f"non-positive eigenvalue lambda={w[i]:.6e} at sector{where}; "
+            f"G must be positive definite (P1 §IIA, Eq. 2). "
+            f"Common causes: alpha|nabla phi|^2 too large, r below r0, or a sign bug."
+        )
+    eps = w - 1.0
+    small = np.abs(eps) < 1e-4
+    out = np.empty_like(eps)
+    es = eps[small]
+    out[small] = (es * es) * (
+        0.5 + es * (-1.0 / 3.0 + es * (0.25 + es * (-0.2 + es / 6.0)))
+    )
+    el = eps[~small]
+    out[~small] = el - np.log1p(el)
+    return out
+
+
 def lambda_G_from_blocks(G0, G1, G2, beta: float) -> float:
     """`Lambda_G = (1/2beta) Tr_F(G - I - ln G)` from MIXED blocks directly.
 
-    Use this when the blocks come from `gfe.jet.theta_jets` / `gfield_constraint`,
-    which return the MIXED operator `G g^{-1}`. `lambda_G` expects COVARIANT
+    Use this when the blocks come from `gfe.jet.gfield_jets_from_theta`
+    (i.e. the MIXED `G = Theta^{-1}` blocks). `lambda_G` expects COVARIANT
     blocks because it forms `G_(n) g_(n)^{-1}` itself, so feeding it mixed blocks
     double-counts the metric and produces a spurious negative eigenvalue (seen as
     `-0.998` in the time slot). Since `g G_mixed g^{-1}` is similar to `G_mixed`,
@@ -281,8 +310,8 @@ def lambda_G_from_blocks(G0, G1, G2, beta: float) -> float:
     ----------
     G0 : scalar block (or a 1x1 array).
     G1 : (d, d) mixed block.
-    G2 : flattened mixed 2-form operator, the `m x m` block from `theta_jets`
-        (or a `(d,d,d,d)` array, which is flattened here).
+    G2 : flattened mixed 2-form operator, the `m x m` block
+        (or a `(d,d,d,d)` array, which is antisymmetrised and flattened here).
 
     Raises
     ------
@@ -290,28 +319,25 @@ def lambda_G_from_blocks(G0, G1, G2, beta: float) -> float:
         If any eigenvalue is non-positive. This is a physical admissibility
         condition (P1 Eq. 2), so it is raised rather than silently clipped.
     """
-    G0 = float(np.asarray(G0, dtype=float).reshape(()))
+    G0_val = float(np.asarray(G0, dtype=float).reshape(()))
     G1 = np.asarray(G1, dtype=float)
     G2 = np.asarray(G2, dtype=float)
     d = G1.shape[0]
     if G2.ndim == 4:
-        from .variations import _unflatten_2form_block  # noqa: F401  (documented inverse)
+        G2_anti = _antisymmetrize_2form(G2)
+        basis = bivector_basis(d)
+        G2 = np.array(
+            [[2.0 * G2_anti[mu, nu, rho, sig] for (rho, sig) in basis] for (mu, nu) in basis],
+            dtype=float,
+        )
 
-        from .forms import bivector_basis as _bb
-
-        basis = _bb(d)
-        G2 = np.array([[2.0 * G2[mu, nu, rho, sig] for (rho, sig) in basis]
-                       for (mu, nu) in basis], dtype=float)
-
-    lam = np.concatenate(
-        [[G0], np.linalg.eigvals(G1).real, np.linalg.eigvals(G2).real]
-    )
+    lam = np.concatenate([[G0_val], eigenvalues(G1), eigenvalues(G2)])
     if np.any(lam <= EIG_TOL):
         raise ValueError(
             f"non-positive eigenvalue lambda={lam.min():.6g} in the mixed G blocks; "
             "G must be positive definite (P1 Eq. 2)."
         )
-    return float(np.sum(lam - 1.0 - np.log(lam))) / (2.0 * beta)
+    return float(np.sum(kl_divergence_terms(lam, " (mixed)"))) / (2.0 * beta)
 
 
 def lambda_G(g: np.ndarray, g_inv: np.ndarray, G0, G1, G2, beta: float) -> float:
@@ -325,5 +351,5 @@ def lambda_G(g: np.ndarray, g_inv: np.ndarray, G0, G1, G2, beta: float) -> float
     total = 0.0
     for n, Gn in ((0, G0), (1, G1), (2, G2)):
         w = eigenvalues(matrix_N(g, g_inv, Gn, n))
-        total += float(np.sum(w - 1.0 - _checked_logs(w, f" n={n}")))
+        total += float(np.sum(kl_divergence_terms(w, f" n={n}")))
     return total / (2.0 * beta)

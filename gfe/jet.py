@@ -57,6 +57,7 @@ __all__ = [
     "log",
     "inv",
     "det",
+    "gfield_jets_from_theta",
     "ORDER",
 ]
 
@@ -188,7 +189,15 @@ class Jet:
     def __pow__(self, p):
         if isinstance(p, Jet):
             raise TypeError("jet exponent not supported")
-        f = self.f
+        f = np.asarray(self.f, dtype=float)
+        if p == 0:
+            return constant_like(np.ones_like(f, dtype=float), self.d)
+        if p == 1:
+            return Jet(f.copy(), self.df.copy(), self.ddf.copy())
+        if p == 2:
+            df = 2.0 * f * self.df
+            ddf = 2.0 * f * self.ddf + 2.0 * np.einsum("i...,j...->ij...", self.df, self.df)
+            return Jet(f * f, df, ddf)
         df = p * f ** (p - 1) * self.df
         ddf = (
             p * f ** (p - 1) * self.ddf
@@ -225,6 +234,9 @@ class Jet:
         )
         return Jet(val, df, ddf)
 
+    def __rmatmul__(self, other):
+        return constant_like(other, self.d) @ self
+
     def __repr__(self):
         return f"Jet(d={self.d}, shape={self.shape})"
 
@@ -256,9 +268,14 @@ def einsum_deriv(pattern: str, *jets, sort=None) -> Jet:
     terms = [s for s in lhs.split(",")]
     if len(terms) != len(jets):
         raise ValueError(f"pattern has {len(terms)} operands, got {len(jets)}")
-    jets = [j if isinstance(j, Jet) else None for j in jets]
-    d = max(j.d for j in jets)
-    jets = [j if j is not None else None for j in jets]
+    jet_objs = [j for j in jets if isinstance(j, Jet)]
+    if not jet_objs:
+        raise ValueError("einsum_deriv needs at least one Jet operand")
+    d = max(j.d for j in jet_objs)
+    jets = [
+        j.lift(d) if isinstance(j, Jet) else constant_like(j, d)
+        for j in jets
+    ]
 
     vals = [j.f for j in jets]
     value = np.einsum(pattern, *vals, optimize=True)
@@ -454,13 +471,6 @@ def det(j: Jet) -> Jet:
     AdA = np.einsum("ab,ibc->iac", Ainv, j.df)  # (d,n,n)
     t1 = dA * np.einsum("iaa->i", AdA)
 
-    def t2term(i, jj):
-        Ainv_ddf = np.einsum("ab,ijbc->ijac", Ainv, j.ddf)
-        s = np.einsum("ijaa->ij", Ainv_ddf)
-        s = s + np.einsum("iaa->i", AdA) * np.einsum("jaa->j", AdA)[None, :] / 1.0
-        cross = np.einsum("iac,jac->ij", AdA, AdA)
-        return dA * (s - cross)
-
     ddf = t2term_loop(j, Ainv, dA, AdA)
     return Jet(np.asarray(dA), t1, ddf)
 
@@ -473,8 +483,11 @@ def t2term_loop(j: Jet, Ainv, dA, AdA):
     out = np.empty((d, d))
     for i in range(d):
         for jj in range(d):
+            # tr((A^{-1} d_i A)(A^{-1} d_j A)) = sum_{a,c} AdA[i,a,c] AdA[j,c,a].
+            # Contracting "ac,ac->" computes tr(X_i X_j^T) instead of tr(X_i X_j),
+            # which fails whenever A^{-1} dA is not symmetric.
             out[i, jj] = dA * (
-                s_ddf[i, jj] + tr_i[i] * tr_i[jj] - np.einsum("ac,ac->", AdA[i], AdA[jj])
+                s_ddf[i, jj] + tr_i[i] * tr_i[jj] - np.einsum("ac,ca->", AdA[i], AdA[jj])
             )
     return out
 
@@ -750,8 +763,12 @@ def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict
 
     Th0 = (constant(1.0, d) - beta * ricci_scalar_jet(curv)) + alpha * matter_jets[0]
     eye = _jet_matrix(np.eye(d), d)
-    Th1 = (eye - beta * (ricci_tensor_jet(curv) @ gij)) + alpha * (
-        matter_jets[1] @ gij
+    # [Theta_(1)]^mu_nu = delta^mu_nu - beta g^{mu rho} R_{rho nu}
+    #                     + alpha g^{mu rho} M_{(1), rho nu}
+    # First index UPPER, second index LOWER -- matching _cov_deriv_mixed_jet,
+    # box_G1 = g @ box_G1_mixed, div2_G1, divdiv_G1, and dressed_ricci_tensor.
+    Th1 = (eye - beta * (gij @ ricci_tensor_jet(curv))) + alpha * (
+        gij @ matter_jets[1]
     )
     Th2_cov = g2j - beta * covariant_riemann_jet(curv)
     if matter_jets.get(2) is not None:
@@ -763,6 +780,50 @@ def theta_jets(curv: dict, matter_jets: dict, alpha: float, beta: float) -> dict
     # diverging.
     out["2_cov"] = Th2_cov
     return out
+
+
+def gfield_jets_from_theta(curv: dict, theta: dict) -> dict:
+    """Invert `theta_jets` to obtain the exact order-2 jets of `G = Theta^{-1}`.
+
+    [P1] Eq. (60) defines `Theta = G^{-1}`, whereas Eq. (64) (`Lambda_G`),
+    Eq. (67) (`R_{G mu nu}`), and Eq. (68) (`D_{mu nu}`) all act on `G`, NOT on
+    `Theta`. Feeding `Theta` into `D_{mu nu}` flips its sign at O(beta) and
+    drops O(beta^2) inverse terms, breaking the contracted Bianchi identity
+    `nabla^mu LHS_{mu nu} = 0`.
+
+    Returns
+    -------
+    dict with keys 0, 1, 2 (mixed `G` blocks) and `"2_cov"` (the covariant
+    4-tensor `[G_(2)]_{mu nu rho sigma}` needed by Eq. (68)).
+    """
+    from .forms import bivector_basis
+    from .variations import _unflatten_2form_block
+
+    d = curv["d"]
+    G0 = constant(1.0, d) / theta[0]
+    G1 = inv(theta[1])
+    G2_mix = inv(theta[2])
+
+    # Reconstruct covariant flattened GF = G2_mix @ gF as a jet, then unflatten.
+    # Unflattening is a constant linear map, so it commutes with differentiation.
+    g2_cov = _antisym_2form_jet(covariant_form_metric_jet(curv["g"]))
+    basis = bivector_basis(d)
+    m = len(basis)
+    gF_entries = np.empty((m, m), dtype=object)
+    for i, (mu, nu) in enumerate(basis):
+        for j, (rho, sig) in enumerate(basis):
+            gF_entries[i, j] = 2.0 * _entry4(g2_cov, mu, nu, rho, sig)
+    gF_jet = _jet_from_object_array(gF_entries)
+    GF_jet = G2_mix @ gF_jet
+
+    G2_cov = Jet(
+        _unflatten_2form_block(GF_jet.f),
+        np.stack([_unflatten_2form_block(GF_jet.df[a]) for a in range(d)]),
+        np.stack(
+            [[_unflatten_2form_block(GF_jet.ddf[a, b]) for b in range(d)] for a in range(d)]
+        ),
+    )
+    return {0: G0, 1: G1, 2: G2_mix, "2_cov": G2_cov}
 
 
 def _antisym_2form_jet(j: Jet) -> Jet:

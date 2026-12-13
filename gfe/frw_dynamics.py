@@ -352,7 +352,7 @@ def curvature_lagrangian(u) -> float:
             "1 - u_k must be positive; the constraint matrix is no longer positive "
             f"definite (u = {u}). Lower H, or lower |Hdot|."
         )
-    return float(-np.sum(DEGENERACY * np.log(1.0 - u)))
+    return float(-np.sum(DEGENERACY * np.log1p(-u)))
 
 
 def lambda_G_curvature(H: float, H_dot: float, beta: float,
@@ -363,11 +363,13 @@ def lambda_G_curvature(H: float, H_dot: float, beta: float,
     i.e. iff `u = 0`, i.e. iff `R = 0` and `Hdot = 0` -- the same statement
     gate A verified in the `L -> 3 beta R` limit.
     """
+    from .forms import kl_divergence_terms
+
     u = np.asarray(curvature_u(H, H_dot, beta, basis), dtype=float)
     if np.any(1.0 - u <= 0.0):
         raise ValueError(f"1 - u_k must be positive for Lambda_G to exist (u = {u})")
     G = 1.0 / (1.0 - u)
-    return float(np.sum(DEGENERACY * (G - 1.0 - np.log(G))) / (2.0 * beta))
+    return float(np.sum(DEGENERACY * kl_divergence_terms(G, " (FRW)"))) / (2.0 * beta)
 
 
 def lambda_G(H: float, H_dot: float, beta: float) -> float:
@@ -440,7 +442,7 @@ def friedmann_constraint(H: float, H_dot: float, beta: float,
             f"constraint is outside the domain of L: some u_k >= 1 (u = {u})"
         )
     one_minus = 1.0 - u
-    L = float(-np.sum(DEGENERACY * np.log(one_minus)))
+    L = float(-np.sum(DEGENERACY * np.log1p(-u)))
     L_H = float(np.sum(DEGENERACY * beta * 2.0 * basis["A"] * H / one_minus))
     L_Hdot = float(np.sum(DEGENERACY * beta * basis["B"] / one_minus))
     return L - H * L_H - H_dot * L_Hdot
@@ -456,15 +458,37 @@ def constraint_domain(H: float, beta: float, basis: dict | None = None) -> tuple
     """
     if basis is None:
         basis = {"A": A_CLOSED, "B": B_CLOSED}
-    # Only modes with B_k > 0 bound Hdot at all. The k = 4 mode has B = 0, so it
-    # contributes beta A_4 H^2 < 1 with NO Hdot dependence: treating it as a
-    # bound by dividing by inf yields 0 and silently collapses the domain to a
-    # single point. It is a separate admissibility condition on H, not on Hdot.
+    # Modes with B_k == 0 (such as k = 4, A_4 = 2) impose a direct admissibility
+    # bound beta * A_k * H^2 < 1 independent of Hdot. If any such mode violates
+    # u_k < 1, no Hdot lies in the domain.
+    for k in range(len(basis["B"])):
+        if basis["B"][k] == 0.0 and beta * basis["A"][k] * H * H >= 1.0:
+            raise ValueError(
+                f"mode k={k} has B_k = 0 and u_k = {beta * basis['A'][k] * H * H:.6g} >= 1; "
+                "no H_dot is admissible at this H"
+            )
     bounds = [(1.0 / beta - basis["A"][k] * H * H) / basis["B"][k]
               for k in range(len(basis["B"])) if basis["B"][k] > 0.0]
     if not bounds:
         raise ValueError("no mode depends on H_dot; the domain is unbounded")
     return (-np.inf, float(np.min(bounds)))
+
+
+def _scan_interval(H: float, hi: float) -> tuple[float, float]:
+    """Return `(lower, upper)` strictly inside `(-inf, hi)` even when `hi <= 0`.
+
+    Previously `upper = hi * (1 - 1e-12)` pushed `upper` ABOVE `hi` whenever
+    `hi < 0` (which occurs in the valid window `1/(12 beta) < H^2 < 1/(2 beta)`),
+    and `linspace(-abs(upper), upper, ...)` collapsed to a zero-width invalid grid.
+    """
+    margin = 1e-12 * max(1.0, abs(hi))
+    upper = hi - margin
+    if upper > 0.0:
+        lower = -upper
+    else:
+        span = max(2.0 * abs(upper), 10.0 * H * H + 1.0)
+        lower = upper - span
+    return lower, upper
 
 
 def solve_hdot(H: float, beta: float, basis: dict | None = None) -> float:
@@ -477,11 +501,14 @@ def solve_hdot(H: float, beta: float, basis: dict | None = None) -> float:
     if H == 0.0:
         # C(0, Hdot) = L - Hdot L_Hdot, which vanishes at Hdot = 0.
         return 0.0
-    lo, hi = constraint_domain(H, beta, basis)
-    upper = hi * (1.0 - 1e-12)
+    try:
+        lo, hi = constraint_domain(H, beta, basis)
+    except ValueError:
+        return float("nan")
+    lower, upper = _scan_interval(H, hi)
     # The root, when one exists, sits where C crosses zero. C is smooth and
     # monotone in Hdot over the domain, so bisect on a bracketed scan.
-    grid = np.linspace(-abs(upper), upper, 4001)
+    grid = np.linspace(lower, upper, 4001)
     vals = []
     for hd in grid:
         try:
@@ -524,13 +551,12 @@ def vacuum_constraint_ceiling(H: float, beta: float,
     field equations, not from the pure-curvature vacuum.
     """
     lo, hi = constraint_domain(H, beta, basis)
-    upper = hi * (1.0 - 1e-12)
+    lower, upper = _scan_interval(H, hi)
     # Coarse scan, then three rounds of local refinement. A single global grid
     # cannot resolve the maximum: the range scales as 1/beta while the peak sits
-    # at Hdot = 0, so the grid spacing near the peak is O(1e-2) and the reported
-    # argmax is just the nearest grid point. Analitically the peak IS at
-    # Hdot = 0, since d^2C/dHdot^2 = -L_HdotHdot < 0 there.
-    grid = np.linspace(-abs(upper), upper, 20001)
+    # at O(-3.52 H^2), so the grid spacing near the peak is O(1e-2) and the
+    # reported argmax would just be the nearest grid point.
+    grid = np.linspace(lower, upper, 20001)
 
     def _eval(hd):
         try:

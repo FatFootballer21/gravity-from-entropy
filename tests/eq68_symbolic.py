@@ -103,14 +103,15 @@ def dcov(arr, sig, gam, direction):
     return out
 
 
-def second_cov(arr, sig, gam, a, b):
-    """nabla_a nabla_b, i.e. b acts first.
+def second_cov(arr, sig, gam, a, b, first_by_dir=None):
+    """True second covariant derivative `nabla_a nabla_b T` (b acts first).
 
-    For a SCALAR the first derivative is an ordinary partial (no connection term),
-    but the result is a COVECTOR, so the second derivative does need
-    -Gamma^lam_{ab} d_lam T. Applying `dcov` with the empty signature twice
-    silently drops that term -- it cost one wrong "reference" before being
-    spotted, and it is the same shape as the missing-d(Gamma) bug in the library.
+    Because `nabla_b T` carries the extra lower derivative index `b`, taking
+    `nabla_a (nabla_b T)` ALWAYS requires the connection term
+    `-Gamma^lam_{a b} (nabla_lam T)` -- for tensors of EVERY rank, not just
+    scalars. Dropping it for non-scalars cancels out in the commutator
+    `[nabla_a, nabla_b]` (since `Gamma^lam_{ab} = Gamma^lam_{ba}`) and vanishes
+    on flat space or covariantly constant fields, masking the bug.
     """
     if not sig:
         # scalar: nabla_a nabla_b T = d_a d_b T - Gamma^lam_{ab} d_lam T
@@ -118,8 +119,18 @@ def second_cov(arr, sig, gam, a, b):
         for lam in range(D):
             acc -= gam[lam][a][b] * sp.diff(arr, COORDS[lam])
         return sp.expand(acc)
-    first = dcov(arr, sig, gam, b)
-    return dcov(first, sig, gam, a)
+    if first_by_dir is None:
+        first_by_dir = {lam: dcov(arr, sig, gam, lam) for lam in range(D)}
+    res = dcov(first_by_dir[b], sig, gam, a)
+    out = _zeros(*((D,) * len(sig)))
+    for idx in np.ndindex(*((D,) * len(sig))):
+        acc = res[idx]
+        for lam in range(D):
+            g_lab = gam[lam][a][b]
+            if g_lab != 0:
+                acc -= g_lab * first_by_dir[lam][idx]
+        out[idx] = sp.expand(acc)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -160,12 +171,16 @@ def eq68_terms(T0, T1, T2, g, gam, gi, sig1=(1, -1)):
     c2_1 = {}
     for a in range(D):
         for b in range(D):
-            c2_1[a, b] = dcov(first1[b], SIG1, gam, a)
+            c2_1[a, b] = second_cov(T1, SIG1, gam, a, b, first_by_dir=first1)
 
+    div2_raw = _zeros(D, D)
+    for nu in range(D):
+        for mu in range(D):
+            div2_raw[nu, mu] = sp.expand(sum(c2_1[a, nu][a, mu] for a in range(D)))
     div2 = _zeros(D, D)
     for nu in range(D):
         for mu in range(D):
-            div2[nu, mu] = sp.expand(sum(c2_1[a, nu][a, mu] for a in range(D)))
+            div2[nu, mu] = sp.expand(sp.Rational(1, 2) * (div2_raw[nu, mu] + div2_raw[mu, nu]))
     terms["div2_G1"] = div2
 
     box1 = _zeros(D, D)
@@ -190,7 +205,7 @@ def eq68_terms(T0, T1, T2, g, gam, gi, sig1=(1, -1)):
     c2_2 = {}
     for a in range(D):
         for b in range(D):
-            c2_2[a, b] = dcov(first2[b], SIG2, gam, a)
+            c2_2[a, b] = second_cov(T2, SIG2, gam, a, b, first_by_dir=first2)
 
     t5 = _zeros(D, D)
     t6 = _zeros(D, D)
