@@ -43,6 +43,7 @@ __all__ = [
     "gqre_lagrangian",
     "lambda_G",
     "lambda_G_from_blocks",
+    "lambda_G_grad_from_jets",
     "kl_divergence_terms",
 ]
 
@@ -338,6 +339,39 @@ def lambda_G_from_blocks(G0, G1, G2, beta: float) -> float:
             "G must be positive definite (P1 Eq. 2)."
         )
     return float(np.sum(kl_divergence_terms(lam, " (mixed)"))) / (2.0 * beta)
+
+
+def lambda_G_grad_from_jets(theta_jets: dict, G_jets: dict, beta: float) -> np.ndarray:
+    """Exact coordinate gradient `d_alpha Lambda_G` from `theta` and `G = Theta^{-1}` jets.
+
+    Differentiating `[P1] Eq. (64)`:
+
+        Lambda_G = (1 / 2 beta) Tr_F(G - I - ln G)
+
+    using Jacobi's formula `d_a Tr(ln G) = Tr(G^{-1} d_a G) = Tr(Theta d_a G)` gives
+
+        d_a Lambda_G = (1 / 2 beta) sum_{n=0,1,2} Tr[ (I_(n) - Theta_(n)) d_a G_(n) ].
+
+    This is exact for arbitrary (even non-commuting) matrix jets, uses no finite
+    differences, and is free of cancellation near `Theta = I` because `I - Theta`
+    is O(beta) directly.
+    """
+    Th0 = float(np.asarray(theta_jets[0].f, dtype=float).reshape(()))
+    dG0 = np.asarray(G_jets[0].df, dtype=float)  # (d,)
+    d = dG0.shape[0]
+
+    Th1 = np.asarray(theta_jets[1].f, dtype=float)
+    dG1 = np.asarray(G_jets[1].df, dtype=float)  # (d, d, d)
+    I1 = np.eye(Th1.shape[0], dtype=float)
+
+    Th2 = np.asarray(theta_jets[2].f, dtype=float)
+    dG2 = np.asarray(G_jets[2].df, dtype=float)  # (d, m, m)
+    I2 = np.eye(Th2.shape[0], dtype=float)
+
+    grad = (1.0 - Th0) * dG0
+    grad = grad + np.einsum("ij,aji->a", I1 - Th1, dG1)
+    grad = grad + np.einsum("ij,aji->a", I2 - Th2, dG2)
+    return grad / (2.0 * float(beta))
 
 
 def lambda_G(g: np.ndarray, g_inv: np.ndarray, G0, G1, G2, beta: float) -> float:

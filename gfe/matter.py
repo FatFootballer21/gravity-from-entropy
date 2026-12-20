@@ -71,9 +71,11 @@ __all__ = [
     "dressed_current_rank_one",
     "matter_equation_splitting",
     "scalar_stress_energy",
+    "dressed_scalar_stress_energy",
     "scalar_euler_lagrange",
     "scalar_derivatives",
     "scalar_matter_jets",
+    "canonical_scalar_matter_jets",
 ]
 
 
@@ -312,6 +314,49 @@ def scalar_stress_energy(
     return np.outer(grad_phi, grad_phi) - 0.5 * g * (d_phi_sq + 2.0 * V_value)
 
 
+def dressed_scalar_stress_energy(
+    g: np.ndarray,
+    grad_phi: np.ndarray,
+    G_blocks: dict,
+    phi: float = 0.0,
+    m_sq: float = 0.0,
+    V=None,
+) -> np.ndarray:
+    """Dressed stress-energy tensor `T^G_{mu nu}` for a canonical real scalar.
+
+    Obtained by varying the matter term `-alpha sqrt(-g) M_G` of the auxiliary
+    GQRE action `S = l_P^{-4} int sqrt(-g) [beta (R_G - 2 Lambda_G) - alpha M_G]`
+    with respect to `g^{mu nu}` at fixed mixed `G = Theta^{-1}` and fixed `phi`,
+    for a canonical real scalar `psi` embedded via `phi_complex = psi / sqrt(2)`
+    (`M_(0) = V(psi)`, `M_(1) = (1/2) d_mu psi d_nu psi`):
+
+        T^G_{mu nu} = [G_(1)]^alpha_{(mu} (d_{nu)} psi)(d_alpha psi)
+                      - (1/2) g_{mu nu} ( [G_(1)]^alpha_gamma g^{gamma beta} d_beta psi d_alpha psi
+                                          + 2 G_(0) V(psi) ).
+
+    Properties (verified in tests/test_frw_dynamics.py):
+    * Reduces identically to `scalar_stress_energy` when `G = I` (`beta -> 0`).
+    * With `kappa = alpha / (2 beta) = 24 pi G_N` and `E_{mu nu} = LHS_{mu nu} - kappa T^G_{mu nu}`,
+      satisfies the EXACT off-shell 4D diffeomorphism Noether identity at finite beta:
+
+          nabla^mu E_{mu nu} + kappa (nabla_mu J^mu - G_(0) V'(psi)) d_nu psi = 0,
+
+      where `J^mu = [G_(1)]^alpha_gamma g^{gamma mu} d_alpha psi`.
+    """
+    g = np.asarray(g, dtype=float)
+    grad_phi = np.asarray(grad_phi, dtype=float)
+    G0 = float(np.asarray(G_blocks[0], dtype=float).reshape(()))
+    G1 = np.asarray(G_blocks[1], dtype=float)
+    if V is None:
+        V_value = 0.5 * float(m_sq) * float(phi) ** 2
+    else:
+        V_value = float(V(phi))
+    g_inv = np.linalg.inv(g)
+    kin_G = float(np.einsum("ab,bc,c,a->", G1, g_inv, grad_phi, grad_phi))
+    term = np.einsum("am,n,a->mn", G1, grad_phi, grad_phi)
+    return 0.5 * (term + term.T) - 0.5 * g * (kin_G + 2.0 * G0 * V_value)
+
+
 def scalar_euler_lagrange(em, coords, phi_of, m_sq: float = 0.0):
     """`box phi - V'(phi)` for a scalar defined by `phi_of(coords)`.
 
@@ -483,6 +528,56 @@ def scalar_matter_jets(dphi, ddphi, dddphi, phi: float = 0.0, U=None) -> dict:
     M2 = Jet(zero4, np.zeros((d,) + zero4.shape), np.zeros((d, d) + zero4.shape))
 
     return {0: M0, 1: M1, 2: M2}
+
+
+def canonical_scalar_matter_jets(
+    dphi,
+    ddphi,
+    dddphi,
+    phi: float = 0.0,
+    m_sq: float = 0.0,
+    V_jet: tuple[float, float, float] | None = None,
+) -> dict:
+    """Matter jets `M_(n)` for a *canonical* minimally coupled real scalar `psi`.
+
+    A canonical real scalar has action `S_m = -int sqrt(-g) [(1/2)(nabla psi)^2 + V(psi)]`,
+    which embeds into the complex Dirac-Kahler scalar via `phi_complex = psi / sqrt(2)`:
+
+        M_(0) = V(psi)                          (= (1/2) m^2 psi^2 by default)
+        M_(1)_{mu nu} = (1/2) d_mu psi d_nu psi
+        M_(2) = 0
+
+    With this normalisation, the low-coupling GQRE Lagrangian reproduces GR
+    exactly (`3 beta R - alpha [(1/2)(nabla psi)^2 + V]` with `alpha = 48 pi G_N beta`),
+    `kappa = alpha / (2 beta) = 24 pi G_N`, and the full finite-beta field
+    equations with `dressed_scalar_stress_energy` satisfy the exact 4D Noether
+    identity `nabla^mu E_{mu nu} + kappa (nabla_mu J^mu - G_(0) V'(psi)) d_nu psi = 0`.
+
+    Parameters
+    ----------
+    dphi, ddphi, dddphi : partial derivatives of `psi` of orders 1, 2, 3.
+    phi : scalar value `psi`.
+    m_sq : mass squared for default quadratic potential `V(psi) = (1/2) m^2 psi^2`.
+    V_jet : optional `(V, V', V'')` evaluated at `psi`, overriding `m_sq`.
+    """
+    from .jet import Jet
+
+    dphi = np.asarray(dphi, dtype=float)
+    ddphi = np.asarray(ddphi, dtype=float)
+    dddphi = np.asarray(dddphi, dtype=float)
+    d = dphi.shape[0]
+
+    s = 1.0 / np.sqrt(2.0)
+    if V_jet is None:
+        U_tuple = None if m_sq == 0.0 else (float(m_sq), np.zeros(d), np.zeros((d, d)))
+        return scalar_matter_jets(s * dphi, s * ddphi, s * dddphi, s * float(phi), U=U_tuple)
+
+    V0, V1, V2 = (float(x) for x in V_jet)
+    jets = scalar_matter_jets(s * dphi, s * ddphi, s * dddphi, 0.0, U=None)
+    grad_V = V1 * dphi
+    hess_V = V2 * np.einsum("a,b->ab", dphi, dphi) + V1 * ddphi
+    jets[0] = Jet(np.asarray(V0, dtype=float), grad_V, hess_V)
+    return jets
 
 
 def _raise_1form(J: np.ndarray, g_inv: np.ndarray) -> np.ndarray:

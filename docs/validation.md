@@ -1651,3 +1651,32 @@ Pinned by 14 regression tests in `tests/test_audit_fixes.py` (total suite: **385
 | `gfe/validate/area_law.py` | `entropy()` defaults `l_P = sqrt(G)` so $G \ne 1$ matches `closed_form()` and `run(G=...)`; `closed_form()` validates $R_s > R_0$ and removes residual $2c\ln a$ cancellation |
 | `gfe/validate/friedmann.py` | `eigenvalues(0.0, w)` and `modified_friedmann_u(0.0, w)` no longer divide `0/0` at $H = 0$ |
 | `scripts/gen_background_derivs.py` | `--check` now verifies both `backgrounds_derivs.py` and `backgrounds_christoffel.py`; dead `_emit_function` removed |
+
+---
+
+## K. Phase 3 Rung 3: general flat-FRW dynamics, 4D Noether identity, and `w_eff` / `w_Λ`
+
+All three items of Phase 3 Rung 3 are implemented and verified in `tests/test_frw_rung3.py` (22 tests; total suite: **407 passed**):
+
+### K.1 Exact flat-FRW Christoffel jets without per-background codegen
+- `gfe.frw_dynamics.frw_from_a` (and `frw_taylor`) now attaches exact order 0–3 Christoffel tables directly from $A(t) = a(t)^2$ (`Gamma^0_{ii} = (1/2) A'`, `Gamma^i_{0i} = H`), and `gfe.frw_dynamics.frw_from_hubble(H, H_dot, H_ddot, H_dddot)` provides a pure-numpy smooth expansion history $\ln a(t) = \ln a_0 + H\Delta t + \dots + \frac{1}{24} H^{(3)}\Delta t^4$.
+- Verified against codegen `frw_exact_powerlaw` and `desitter_exact` to `1.1e-16` across Riemann value, gradient, and Hessian, and via vacuum $\nabla^\mu\text{LHS}_{\mu 0} = 0$ to `< 1e-8` on arbitrary non-codegen histories such as $a(t) = 1 + 0.3 t + 0.15 \sin t$.
+
+### K.2 Dressed scalar stress-energy and exact 4D Noether identity
+- Varying the matter term $-\alpha\sqrt{-g}\,M_G$ of $S_{\text{GQRE}} = \ell_P^{-4}\int\sqrt{-g}[\beta(R_G - 2\Lambda_G) - \alpha M_G]$ at fixed mixed $\mathcal{G} = \Theta^{-1}$ for a canonical real scalar $\psi$ ($\phi_{\text{complex}} = \psi/\sqrt{2}$, $M_{(0)} = V(\psi)$, $M_{(1),\mu\nu} = \frac{1}{2}\partial_\mu\psi\,\partial_\nu\psi$) gives `gfe.matter.dressed_scalar_stress_energy`:
+  $$T^G_{\mu\nu} = [\mathcal{G}_{(1)}]^\alpha{}_{(\mu} (\partial_{\nu)}\psi)(\partial_\alpha\psi) - \frac{1}{2} g_{\mu\nu}\left([\mathcal{G}_{(1)}]^\alpha{}_\gamma g^{\gamma\beta}\partial_\beta\psi\,\partial_\alpha\psi + 2 \mathcal{G}_{(0)} V(\psi)\right).$$
+- With $\kappa = \alpha/(2\beta) = 24\pi G_N$ and $E_{\mu\nu} = \text{LHS}_{\mu\nu} - \kappa T^G_{\mu\nu}$, the exact off-shell 4D diffeomorphism Noether identity
+  $$\nabla^\mu E_{\mu\nu} + \kappa \left(\nabla_\mu J^\mu - \mathcal{G}_{(0)} V'(\psi)\right)\partial_\nu\psi = 0, \qquad J^\mu = [\mathcal{G}_{(1)}]^\alpha{}_\gamma g^{\gamma\mu}\partial_\alpha\psi$$
+  holds to **`2.6e-9`** across all four components $\nu = 0, 1, 2, 3$ on curved FRW with an inhomogeneous massive scalar $\psi(t, x, y)$ at finite $\beta = 10^{-2}$.
+
+### K.3 Off-shell `(00)` / `(ij)`, on-shell solve, mutual consistency, and `w_eff` / `w_Λ`
+- `frw_field_equations` confirms exact derivative-order separation: $E_{00}$ is strictly independent of $(H^{(3)}, \psi^{(3)})$ (`< 1e-13`), whereas $E^i{}_i$ depends on both (`O(0.5)`).
+- `solve_frw_on_shell(phi, phi_dot, beta, m_sq)` solves the coupled order-reduced system $(E_{00}, E^i{}_i, \mathcal{E}_\psi) = (0, 0, 0)$ to `< 1e-11` in 2–3 Newton iterations. At $(\phi, \dot\phi, m^2) = (0.4, 0.15, 0.25)$:
+
+| $\beta$ | $H$ (GR `0.51166335`) | $\dot H$ (GR `-0.28274334`) | `\|Ḣ_(ij) − Ḣ_(00)\|` | `w_eff` (GR `-0.280000`) | `w_Λ` | `ρ_Λ` |
+|---|---|---|---|---|---|---|
+| `1e-2` | `0.51014737` | `-0.27593613` | `4.78e-6` | `-0.293152` | `1.062820` | `2.229e-4` |
+| `1e-3` | `0.51152796` | `-0.28205565` | `1.36e-6` (`1.36 β²`) | `-0.281371` | `1.095304` | `2.228e-5` |
+| `1e-4` | `0.51164998` | `-0.28267451` | `1.49e-8` (`1.49 β²`) | `-0.280138` | `1.098382` | `2.229e-6` |
+
+- `gfe.forms.lambda_G_grad_from_jets` computes $\partial_\alpha \Lambda_G = \frac{1}{2\beta}\sum_n \mathrm{Tr}[(\mathbf{I}_{(n)} - \Theta_{(n)})\partial_\alpha\mathcal{G}_{(n)}]$ analytically from the order-2 jets (matching 4D finite differences to `< 1e-8`). From $\rho_\Lambda = \Lambda_G/\kappa$ and $-\dot\rho_\Lambda = 3H(\rho_\Lambda + p_\Lambda)$, `lambda_G_fluid` gives $w_\Lambda = -1$ on de Sitter, $w_\Lambda \to -1 + 4/(3n) = 1 + 2 w_{\text{eff}}$ on small-$\beta$ vacuum power laws, and $w_{\text{eff}}, w_\Lambda \to -1$ in slow-roll scalar inflation.

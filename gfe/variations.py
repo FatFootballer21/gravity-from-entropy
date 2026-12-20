@@ -1010,7 +1010,9 @@ def _raise_last(jet4: Jet, g_inv_jet: Jet) -> Jet:
     return _ja(out)
 
 
-def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
+def second_derivs_from_theta_jets(
+    em, coords, theta: dict, curv: dict | None = None
+) -> dict:
     """The eight inputs of [P1] Eq. (68), computed EXACTLY.
 
     This replaces ``second_derivs_of_gfield``'s finite differencing. The key
@@ -1030,7 +1032,10 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     ----------
     em : ExactMetric with fourth derivatives and generated Christoffel tables
     coords : (d,) array
-    theta : dict from ``gfe.jet.theta_jets``, keys 0, 1, 2
+    theta : dict from ``gfe.jet.theta_jets`` (or ``gfield_jets_from_theta``), keys 0, 1, 2
+    curv : dict, optional
+        Precomputed ``curvature_jet(em, coords)`` to avoid rebuilding the
+        curvature jet when the caller already has it.
 
     Returns
     -------
@@ -1044,7 +1049,8 @@ def second_derivs_from_theta_jets(em, coords, theta: dict) -> dict:
     )
 
     coords = np.asarray(coords, dtype=float)
-    curv = curvature_jet(em, coords)
+    if curv is None:
+        curv = curvature_jet(em, coords)
     d = curv["d"]
 
     g_jet = curv["g"]

@@ -9,12 +9,12 @@ numerically, and validates them against three reference results.
 
 ## Status
 
-**Gates A, B, and C all PASS; full Eq. (66)–(68) pipeline verified against the contracted Bianchi identity (`∇·LHS = 0` to `1e-11`); Phase 3 (FRW dynamics + matter sector) in progress.**
+**Gates A, B, and C all PASS; Phase 3 Rungs 1–3 DONE (contracted Bianchi `∇·LHS = 0`, 4D dressed-matter Noether identity, on-shell FRW `(00)+(ij)` solver, `w_eff`/`w_Λ`); Phase 3.1 (`gfe/simulate.py`) next.**
 
 - Formalism specification: [docs/formalism.md](docs/formalism.md) (all convention open items resolved).
 - Validation & audit record: [docs/validation.md](docs/validation.md) (Gates A–C, finite-$\beta$ checks, and the full known-answer audit).
 - Forward plan: [PLAN.md](PLAN.md).
-- Test suite: **385 passed, 0 xfailed**; known-answer audit: **90/90 passed** (all sections A–G enforced in `tests/test_audit.py`).
+- Test suite: **407 passed, 0 xfailed**; known-answer audit: **90/90 passed** (all sections A–G enforced in `tests/test_audit.py`).
 
 ## Scope of v1
 
@@ -78,7 +78,7 @@ scripts/audit_known_answers.py      90 known-answer checks across all layers (A�
 scripts/report_finite_beta.py       finite-beta FRW vacuum and scalar dressing report
 scripts/gen_background_derivs.py    symbolic generator for backgrounds_{derivs,christoffel}.py
 scripts/arxiv_watch.py              (deferred) literature monitor
-tests/                              385 pytest tests (incl. full A–G audit)
+tests/                              407 pytest tests (incl. full A–G audit & Rung 3)
 ```
 
 ## Tests
