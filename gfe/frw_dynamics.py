@@ -1091,6 +1091,7 @@ def solve_hdot_from_ij(
     H_dddot: float | None = None,
     phi_ddot: float | None = None,
     phi_dddot: float | None = None,
+    initial_guess: tuple[float, float] | None = None,
     tol: float = 1e-11,
     max_iter: int = 15,
 ) -> dict:
@@ -1121,9 +1122,20 @@ def solve_hdot_from_ij(
             )
             return np.array([res["E_ii"], res["eom_phi"]], dtype=float)
 
-        sol, _, iters = _damped_newton(
-            residual, np.array([gr["H_dot"], gr["phi_ddot"]]), tol=tol, max_iter=max_iter
-        )
+        gr_guess = np.array([gr["H_dot"], gr["phi_ddot"]], dtype=float)
+        if initial_guess is not None:
+            try:
+                sol, _, iters = _damped_newton(
+                    residual, np.array(initial_guess, dtype=float), tol=tol, max_iter=max_iter
+                )
+            except (ValueError, RuntimeError):
+                sol, _, iters = _damped_newton(
+                    residual, gr_guess, tol=tol, max_iter=max_iter
+                )
+        else:
+            sol, _, iters = _damped_newton(
+                residual, gr_guess, tol=tol, max_iter=max_iter
+            )
         h1_sol, p2_sol = float(sol[0]), float(sol[1])
     else:
         p2_sol = float(phi_ddot)

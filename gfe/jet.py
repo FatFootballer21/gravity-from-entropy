@@ -136,6 +136,8 @@ class Jet:
         axes at the front where they belong.
         """
         a, b = self._broadcast(other)
+        if a.shape == b.shape:
+            return a, b
         sh = np.broadcast_shapes(a.shape, b.shape)
         d = a.d
 
@@ -165,6 +167,9 @@ class Jet:
         return Jet(b.f - a.f, b.df - a.df, b.ddf - a.ddf)
 
     def __mul__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            c = float(other)
+            return Jet(c * self.f, c * self.df, c * self.ddf)
         a, b = self._align(other)
         df = a.df * b.f + a.f * b.df
         ddf = (
@@ -278,7 +283,8 @@ def einsum_deriv(pattern: str, *jets, sort=None) -> Jet:
     ]
 
     vals = [j.f for j in jets]
-    value = np.einsum(pattern, *vals, optimize=True)
+    opt = len(jets) > 2
+    value = np.einsum(pattern, *vals, optimize=opt)
 
     # Each operand's jet array has 0, 1, or 2 leading derivative axes.
     def arr(j, order):
@@ -322,7 +328,7 @@ def einsum_deriv(pattern: str, *jets, sort=None) -> Jet:
         pattern1 = shifted_pattern([1 if i == k else 0 for i in range(n)], 1)
         df_out = df_out + np.einsum(
             pattern1, *[arr(j, 1 if i == k else 0) for i, j in enumerate(jets)],
-            optimize=True,
+            optimize=opt,
         )
 
     # Second order, single-operand terms: one operand carries ddf.
@@ -331,7 +337,7 @@ def einsum_deriv(pattern: str, *jets, sort=None) -> Jet:
         pattern2 = shifted_pattern([2 if i == k else 0 for i in range(n)], 2)
         ddf_out = ddf_out + np.einsum(
             pattern2, *[arr(j, 2 if i == k else 0) for i, j in enumerate(jets)],
-            optimize=True,
+            optimize=opt,
         )
 
     # Second order, cross terms: two distinct operands each carry df.
@@ -351,7 +357,7 @@ def einsum_deriv(pattern: str, *jets, sort=None) -> Jet:
             v = np.einsum(
                 ",".join(ins) + "->ZW" + rhs,
                 *[arr(j, 1 if i in (k, m) else 0) for i, j in enumerate(jets)],
-                optimize=True,
+                optimize=opt,
             )
             # symmetric Hessian: add both orderings
             ddf_out = ddf_out + v + np.swapaxes(v, 0, 1)
@@ -542,61 +548,118 @@ def curvature_jet(em, coords) -> dict:
     gj = jet_from_taylor(g, dg, ddg)
     gij = inv(gj)
 
-    # Gamma^(0..3) from the generated tables.
+    # Gamma^(0..3) from the generated tables, assembled directly as tensor Jets.
     gam = em.gamma_tables[0](coords)
     g1 = em.gamma_tables[1](coords)
     g2 = em.gamma_tables[2](coords)
     g3 = em.gamma_tables[3](coords)
 
-    def gamma_scalar(lam, mu, nu) -> Jet:
-        """Gamma^lam_{mu nu} as a scalar jet, with exact derivatives."""
-        val = float(gam[()][lam, mu, nu])
-        grad = np.array([g1[(s,)][lam, mu, nu] for s in range(d)])
-        hess = np.array(
-            [[g2[(a, b)][lam, mu, nu] for b in range(d)] for a in range(d)]
+    G0_arr = np.asarray(gam[()], dtype=float)
+    G1_arr = np.stack([g1[(s,)] for s in range(d)])
+    G2_arr = np.stack([[g2[(a, b)] for b in range(d)] for a in range(d)])
+    G3_arr = np.stack(
+        [[[g3[(s, a, b)] for b in range(d)] for a in range(d)] for s in range(d)]
+    )
+
+    gamma_jet = Jet(G0_arr, G1_arr, G2_arr)
+    # d_sig Gamma^lam_{mu nu}: value axis 0 is sig; df puts derivative axis s
+    # first (swapaxes 0,1 on G2_arr[sig, s, ...]); ddf puts (a, b) first
+    # (transpose (1, 2, 0, 3, 4, 5) on G3_arr[sig, a, b, ...]).
+    dgamma_jet = Jet(
+        G1_arr,
+        np.swapaxes(G2_arr, 0, 1),
+        np.transpose(G3_arr, (1, 2, 0, 3, 4, 5)),
+    )
+
+    # R^rho_{sig mu nu} = d_mu Gamma^rho_{sig nu} - d_nu Gamma^rho_{sig mu}
+    #                   + Gamma^rho_{mu tau} Gamma^tau_{sig nu}
+    #                   - Gamma^rho_{nu tau} Gamma^tau_{sig mu}
+    dgam_t = Jet(
+        np.transpose(dgamma_jet.f, (1, 2, 0, 3)),
+        np.transpose(dgamma_jet.df, (0, 2, 3, 1, 4)),
+        np.transpose(dgamma_jet.ddf, (0, 1, 3, 4, 2, 5)),
+    )
+    gg = einsum_deriv("rmt,tsn->rsmn", gamma_jet, gamma_jet)
+    riemann_jet = (
+        dgam_t
+        - Jet(
+            np.swapaxes(dgam_t.f, -2, -1),
+            np.swapaxes(dgam_t.df, -2, -1),
+            np.swapaxes(dgam_t.ddf, -2, -1),
         )
-        return Jet(val, grad, hess)
-
-    def dgamma_scalar(sig, lam, mu, nu) -> Jet:
-        """d_sig Gamma^lam_{mu nu} as a scalar jet (gradient = 2nd derivative)."""
-        val = float(g1[(sig,)][lam, mu, nu])
-        grad = np.array([g2[(sig, s)][lam, mu, nu] for s in range(d)])
-        hess = np.array(
-            [[g3[(sig, a, b)][lam, mu, nu] for b in range(d)] for a in range(d)]
+        + gg
+        - Jet(
+            np.swapaxes(gg.f, -2, -1),
+            np.swapaxes(gg.df, -2, -1),
+            np.swapaxes(gg.ddf, -2, -1),
         )
-        return Jet(val, grad, hess)
+    )
 
-    gamma_jets = [[[gamma_scalar(l, m, n) for n in range(d)] for m in range(d)] for l in range(d)]
-    dgamma_jets = [
-        [[[dgamma_scalar(s, l, m, n) for n in range(d)] for m in range(d)] for l in range(d)]
-        for s in range(d)
-    ]
+    return _CurvatureDict(
+        {
+            "g": gj,
+            "g_inv": gij,
+            "gamma_jet": gamma_jet,
+            "dgamma_jet": dgamma_jet,
+            "riemann_jet": riemann_jet,
+            "d": d,
+        }
+    )
 
-    riemann = np.empty((d, d, d, d), dtype=object)
-    for rho in range(d):
-        for sig in range(d):
-            for mu in range(d):
-                for nu in range(d):
-                    acc = (
-                        dgamma_jets[mu][rho][sig][nu]
-                        - dgamma_jets[nu][rho][sig][mu]
-                    )
-                    for tau in range(d):
-                        acc = acc + (
-                            gamma_jets[rho][mu][tau] * gamma_jets[tau][sig][nu]
-                            - gamma_jets[rho][nu][tau] * gamma_jets[tau][sig][mu]
-                        )
-                    riemann[rho, sig, mu, nu] = acc
 
-    return {
-        "g": gj,
-        "g_inv": gij,
-        "gamma": gamma_jets,
-        "dgamma": dgamma_jets,
-        "riemann": riemann,
-        "riemann_jet": _jet_from_object_array(riemann),
-        "d": d,
-    }
+class _CurvatureDict(dict):
+    """Dict returned by `curvature_jet` that lazily materialises legacy object arrays.
+
+    The vectorised pipeline uses `riemann_jet`, `gamma_jet`, `dgamma_jet`.
+    Callers/tests that index `"gamma"`, `"dgamma"`, or `"riemann"` still get the
+    exact nested scalar-Jet structures on demand without paying object-array
+    overhead on every `curvature_jet` call.
+    """
+
+    _LAZY = ("gamma", "dgamma", "riemann")
+
+    def __contains__(self, key):
+        return key in self._LAZY or super().__contains__(key)
+
+    def __getitem__(self, key):
+        if key in self._LAZY and not super().__contains__(key):
+            d = super().__getitem__("d")
+            if key == "gamma":
+                gj = super().__getitem__("gamma_jet")
+                val = [
+                    [
+                        [Jet(float(gj.f[l, m, n]), gj.df[:, l, m, n], gj.ddf[:, :, l, m, n]) for n in range(d)]
+                        for m in range(d)
+                    ]
+                    for l in range(d)
+                ]
+            elif key == "dgamma":
+                dg = super().__getitem__("dgamma_jet")
+                val = [
+                    [
+                        [
+                            [Jet(float(dg.f[s, l, m, n]), dg.df[:, s, l, m, n], dg.ddf[:, :, s, l, m, n]) for n in range(d)]
+                            for m in range(d)
+                        ]
+                        for l in range(d)
+                    ]
+                    for s in range(d)
+                ]
+            else:
+                rj = super().__getitem__("riemann_jet")
+                val = np.empty((d, d, d, d), dtype=object)
+                for rho in range(d):
+                    for sig in range(d):
+                        for mu in range(d):
+                            for nu in range(d):
+                                val[rho, sig, mu, nu] = Jet(
+                                    float(rj.f[rho, sig, mu, nu]),
+                                    rj.df[:, rho, sig, mu, nu],
+                                    rj.ddf[:, :, rho, sig, mu, nu],
+                                )
+            super().__setitem__(key, val)
+            return val
+        return super().__getitem__(key)
 
 
 def ricci_tensor_jet(curv: dict) -> Jet:
@@ -605,16 +668,12 @@ def ricci_tensor_jet(curv: dict) -> Jet:
     The Riemann carries a raised first index, so R_{sigma nu} is the plain sum
     over rho with no metric factor -- mirroring gfe.derivatives.ricci_exact.
     """
-    d = curv["d"]
-    out = np.empty((d, d), dtype=object)
-    for sig in range(d):
-        for nu in range(d):
-            acc = None
-            for rho in range(d):
-                part = curv["riemann"][rho][sig][rho][nu]
-                acc = part if acc is None else acc + part
-            out[sig, nu] = acc
-    return _jet_from_object_array(out)
+    rj = curv["riemann_jet"]
+    return Jet(
+        np.einsum("rsrn->sn", rj.f),
+        np.einsum("arsrn->asn", rj.df),
+        np.einsum("abrsrn->absn", rj.ddf),
+    )
 
 
 def ricci_scalar_jet(curv: dict) -> Jet:
@@ -624,15 +683,7 @@ def ricci_scalar_jet(curv: dict) -> Jet:
     contraction differs from np.trace by signs on the time components. That same
     trap already bit ``einstein_residual`` once; see docs/notes_calculus.md.
     """
-    d = curv["d"]
-    Ricci = ricci_tensor_jet(curv)
-    gij = curv["g_inv"]
-    acc = None
-    for sig in range(d):
-        for nu in range(d):
-            part = _entry(gij, sig, nu) * _entry(Ricci, sig, nu)
-            acc = part if acc is None else acc + part
-    return acc
+    return einsum_deriv("sn,sn->", curv["g_inv"], ricci_tensor_jet(curv))
 
 
 def _jet_from_object_array(arr) -> Jet:
@@ -807,13 +858,7 @@ def gfield_jets_from_theta(curv: dict, theta: dict) -> dict:
     # Reconstruct covariant flattened GF = G2_mix @ gF as a jet, then unflatten.
     # Unflattening is a constant linear map, so it commutes with differentiation.
     g2_cov = _antisym_2form_jet(covariant_form_metric_jet(curv["g"]))
-    basis = bivector_basis(d)
-    m = len(basis)
-    gF_entries = np.empty((m, m), dtype=object)
-    for i, (mu, nu) in enumerate(basis):
-        for j, (rho, sig) in enumerate(basis):
-            gF_entries[i, j] = 2.0 * _entry4(g2_cov, mu, nu, rho, sig)
-    gF_jet = _jet_from_object_array(gF_entries)
+    gF_jet = _flatten_cov_2form_jet(g2_cov, bivector_basis(d))
     GF_jet = G2_mix @ gF_jet
 
     G2_cov = Jet(
@@ -824,6 +869,17 @@ def gfield_jets_from_theta(curv: dict, theta: dict) -> dict:
         ),
     )
     return {0: G0, 1: G1, 2: G2_mix, "2_cov": G2_cov}
+
+
+def _flatten_cov_2form_jet(cov: Jet, basis: list[tuple[int, int]]) -> Jet:
+    """Vectorised flattening `flat[i, j] = 2 * cov[mu_i, nu_i, rho_j, sig_j]`."""
+    mu = np.array([p[0] for p in basis], dtype=int)
+    nu = np.array([p[1] for p in basis], dtype=int)
+    return Jet(
+        2.0 * cov.f[mu[:, None], nu[:, None], mu[None, :], nu[None, :]],
+        2.0 * cov.df[:, mu[:, None], nu[:, None], mu[None, :], nu[None, :]],
+        2.0 * cov.ddf[:, :, mu[:, None], nu[:, None], mu[None, :], nu[None, :]],
+    )
 
 
 def _antisym_2form_jet(j: Jet) -> Jet:
@@ -870,16 +926,7 @@ def flatten_2form_jet(g2_cov: Jet, G2_cov_jet: Jet) -> Jet:
 
     d = g2_cov.f.shape[0]
     basis = bivector_basis(d)
-    m = len(basis)
-
-    def flatten(cov: Jet) -> Jet:
-        entries = np.empty((m, m), dtype=object)
-        for i, (mu, nu) in enumerate(basis):
-            for j, (rho, sig) in enumerate(basis):
-                entries[i, j] = 2.0 * _entry4(cov, mu, nu, rho, sig)
-        return _jet_from_object_array(entries)
-
-    return flatten(G2_cov_jet) @ inv(flatten(g2_cov))
+    return _flatten_cov_2form_jet(G2_cov_jet, basis) @ inv(_flatten_cov_2form_jet(g2_cov, basis))
 
 
 def covariant_form_metric_jet(g_jet: Jet) -> Jet:
@@ -891,17 +938,10 @@ def covariant_form_metric_jet(g_jet: Jet) -> Jet:
     equal and neither is the other's inverse, so using the wrong one leaves a
     wrong normalisation in Theta_(2).
     """
-    d = g_jet.d
-    entries = np.empty((d, d, d, d), dtype=object)
-    for mu in range(d):
-        for nu in range(d):
-            for rho in range(d):
-                for sig in range(d):
-                    entries[mu, nu, rho, sig] = 0.5 * (
-                        _entry(g_jet, mu, rho) * _entry(g_jet, nu, sig)
-                        - _entry(g_jet, mu, sig) * _entry(g_jet, nu, rho)
-                    )
-    return _jet_from_object_array(entries)
+    return 0.5 * (
+        einsum_deriv("mr,ns->mnrs", g_jet, g_jet)
+        - einsum_deriv("ms,nr->mnrs", g_jet, g_jet)
+    )
 
 
 def form_metric_jet(g_inv_jet: Jet) -> Jet:
@@ -914,14 +954,7 @@ def form_metric_jet(g_inv_jet: Jet) -> Jet:
     g_(2) depends on the coordinates, so it cannot be treated as a constant when
     flatten_2form divides by it.
     """
-    d = g_inv_jet.d
-    entries = np.empty((d, d, d, d), dtype=object)
-    for mu in range(d):
-        for nu in range(d):
-            for rho in range(d):
-                for sig in range(d):
-                    entries[mu, nu, rho, sig] = 0.5 * (
-                        _entry(g_inv_jet, mu, rho) * _entry(g_inv_jet, nu, sig)
-                        - _entry(g_inv_jet, mu, sig) * _entry(g_inv_jet, nu, rho)
-                    )
-    return _jet_from_object_array(entries)
+    return 0.5 * (
+        einsum_deriv("mr,ns->mnrs", g_inv_jet, g_inv_jet)
+        - einsum_deriv("ms,nr->mnrs", g_inv_jet, g_inv_jet)
+    )

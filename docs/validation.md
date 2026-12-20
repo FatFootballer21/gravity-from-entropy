@@ -1680,3 +1680,26 @@ All three items of Phase 3 Rung 3 are implemented and verified in `tests/test_fr
 | `1e-4` | `0.51164998` | `-0.28267451` | `1.49e-8` (`1.49 β²`) | `-0.280138` | `1.098382` | `2.229e-6` |
 
 - `gfe.forms.lambda_G_grad_from_jets` computes $\partial_\alpha \Lambda_G = \frac{1}{2\beta}\sum_n \mathrm{Tr}[(\mathbf{I}_{(n)} - \Theta_{(n)})\partial_\alpha\mathcal{G}_{(n)}]$ analytically from the order-2 jets (matching 4D finite differences to `< 1e-8`). From $\rho_\Lambda = \Lambda_G/\kappa$ and $-\dot\rho_\Lambda = 3H(\rho_\Lambda + p_\Lambda)$, `lambda_G_fluid` gives $w_\Lambda = -1$ on de Sitter, $w_\Lambda \to -1 + 4/(3n) = 1 + 2 w_{\text{eff}}$ on small-$\beta$ vacuum power laws, and $w_{\text{eff}}, w_\Lambda \to -1$ in slow-roll scalar inflation.
+
+---
+
+## L. Phase 3.1: dynamical order-reduced flat-FRW scalar-field simulation
+
+Implemented in `gfe/simulate.py` (`massless_gr_analytic`, `simulate_frw_gr`, `simulate_frw`, `compare_with_gr`), runner `scripts/run_frw_simulation.py`, and `tests/test_simulate.py` (7 tests; total suite: **414 passed**).
+
+### L.1 Jet-layer vectorization (`gfe/jet.py`)
+- Profiling `frw_field_equations` showed `450.1 ms/call`, dominated by `Jet._align` / `np.broadcast_to` inside entry-by-entry scalar-jet loops and `np.einsum_path` overhead on 2-operand contractions.
+- Vectorizing `curvature_jet` (with lazy `_CurvatureDict` compatibility for legacy `"gamma"`, `"dgamma"`, `"riemann"` keys), `ricci_tensor_jet`, `ricci_scalar_jet`, `covariant_form_metric_jet`, `form_metric_jet`, and `_flatten_cov_2form_jet`, plus fast-pathing equal-shape `_align`, scalar `__mul__`, and `optimize=(len(jets) > 2)` in `einsum_deriv`, cut runtime to **`25.8 ms/call`** (**17.4×** faster) with zero mathematical change.
+
+### L.2 Free-evolution constraint drift and GR comparison (`scripts/run_frw_simulation.py`)
+Initial data are placed on `(00)+(ij)+EOM` once via `solve_frw_on_shell`, then `(N, H, φ, φ̇)` are evolved freely using only `(ij)` and the dressed Klein–Gordon equation (`solve_hdot_from_ij` with warm-started Newton guesses). Massive scalar (`φ₀=0.4, φ̇₀=0.15, m²=0.25, t∈[0, 1], n_steps=40, rk4`):
+
+| `β` | `max\|ΔH\|` (vs GR) | `max\|ΔH\|/β` | `max\|E_00\|` (free evolution) | `max\|E_00\|/β²` |
+|---|---|---|---|---|
+| `1e-2` | `1.5160e-03` | `0.1516` | `1.0640e-03` | `10.6399` |
+| `1e-3` | `1.3540e-04` | `0.1354` | `1.0425e-05` | `10.4252` |
+| `1e-4` | `1.3374e-05` | `0.1337` | `8.5262e-08` | `8.5262` |
+
+### L.3 Physical trajectories and dressed Noether charge conservation
+- **Massive scalar slow-roll/accelerating run** (`φ₀=0.8, φ̇₀=-0.05, m²=0.25, β=1e-3, t∈[0, 2], n_steps=40`): `N` grows to `1.52348`, `w_eff` rolls smoothly `-0.96906 → -0.88968`, `w_Λ` rolls `-0.92473 → -0.77632`, `Λ_G` rolls `1.0996e-2 → 5.1770e-3`, with `max|E_00|=1.038e-4`, `max|E_ii|=4.833e-12`, `max|eom|=6.661e-16`, and exact continuity `−ρ̇_Λ = 3H(ρ_Λ + p_Λ)` to `< 1e-13`.
+- **Massless stiff scalar** (`φ₀=0.0, φ̇₀=0.12, m²=0.0, β=1e-3, t∈[0, 2], n_steps=40`): `w_eff → 0.99976` (GR `+1`), `w_Λ → 2.99943` (GR `+3` from `Λ_G ∝ H⁴ ∝ t⁻⁴`), bare charge `a³φ̇` drifts by `6.056e-4` (`O(β)`), whereas the dressed Noether charge `a³[G_(1)]⁰₀φ̇` drifts by **`4.445e-7`** (`O(β²)`, **1,362×** tighter conservation). At `n_steps=60` over `t∈[0, 1.5]`, `dress/β² = 0.399, 0.419, 0.515` and `E_00/β² = 1.028, 0.989, 0.986` across `β = 10⁻², 10⁻³, 10⁻⁴`.

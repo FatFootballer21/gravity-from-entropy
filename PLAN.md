@@ -2,7 +2,7 @@
 
 **Project:** numerical solver for Bianconi's *Gravity from Entropy* (GfE).
 **Home:** `/Users/tudoreftimie/Documents/glitch_project_2.0`
-**Last updated:** gates A, B and C all **PASS**; Phase 3 Rungs 1–3 **DONE** (full Eq. (66)–(68) contracted Bianchi `∇·LHS = 0`, 4D dressed-matter Noether identity, on-shell `(00)+(ij)` FRW solver, `w_eff`/`w_Λ`); 90/90 audit checks in `tests/test_audit.py`; suite = **407 passed, 0 xfailed**.
+**Last updated:** gates A, B and C all **PASS**; Phase 3 Rungs 1–3 and Phase 3.1 (`gfe/simulate.py`) **DONE** (full Eq. (66)–(68) contracted Bianchi `∇·LHS = 0`, 4D dressed-matter Noether identity, on-shell `(00)+(ij)` FRW solver, dynamical order-reduced FRW simulation tracking `Λ_G(t)`, `w_eff(t)`, `w_Λ(t)`, `E_00(t)`); 90/90 audit checks in `tests/test_audit.py`; suite = **414 passed, 0 xfailed**.
 
 This file is the forward-looking counterpart to `docs/formalism.md` (the
 specification, with equations and sources) and `docs/validation.md` (results and
@@ -26,14 +26,14 @@ Implemented and tested:
 | `gfe/forms.py` | form-degree metrics, flattening, `N_(n)`, spectra, cancellation-free `Λ_G` + `lambda_G_grad_from_jets` | done |
 | `gfe/derivatives.py` | exact metric derivatives + curvature (flat, Schwarzschild, FRW linear/power-law, de Sitter) | done |
 | `gfe/backgrounds_{derivs,christoffel}.py` | symbolically generated 3rd/4th metric derivatives and Christoffel orders 0–3 | done |
-| `gfe/jet.py` | order-2 Taylor jets, `curvature_jet`, `theta_jets`, `gfield_jets_from_theta` | done |
+| `gfe/jet.py` | vectorised order-2 Taylor jets, `curvature_jet`, `theta_jets`, `gfield_jets_from_theta` | done |
 | `gfe/calculus.py` | covariant derivatives, exterior derivative, `δ` on 1- and 2-forms, `D\|Φ⟩` | done, 3-route verified |
 | `gfe/matter.py` | `M_(n)` blocks, `scalar_matter_jets`, `canonical_scalar_matter_jets`, bare & dressed `T_μν`, `Θ_(n)` | done; general-ζ branch consistency-only |
 | `gfe/variations.py` | field equations Eq. (66)–(68), exact jet `D_μν`, `β ↔ G_N` | done; `∇·LHS = 0` verified to `1e-11` |
 | `gfe/frw_dynamics.py` | flat-FRW `(H, Ḣ)` mode basis, vacuum constraint, exact FRW Christoffel jets, full Eq. (66)–(68) `(00)+(ij)` solver, `w_eff`/`w_Λ` | **done (Phase 3 Rungs 1–3)** |
 | `gfe/backgrounds/*` | flat, Schwarzschild, FRW helpers | done |
 | `gfe/validate/*` | Gate A (`gr_limit`), Gate B (`area_law`), Gate C (`friedmann`) | **done — all three gates pass** |
-| `gfe/simulate.py` | Phase 3.1 first simulation | empty — next target |
+| `gfe/simulate.py` | Phase 3.1 dynamical order-reduced flat-FRW scalar-field simulator (`RK4`/`RK45`) | **done (Phase 3.1)** |
 
 Resolved blockers (previously blocking everything):
 
@@ -409,15 +409,34 @@ contracted Bianchi identity `∇·LHS = 0` to `1e-11`.
   - Full off-shell Eq. (66)–(68) FRW evaluator `frw_field_equations` (`E_00` independent of `(H⃛, φ⃛)`, `E_ii` 4th/3rd order), order-reduced `(ij)` solver `solve_hdot_from_ij`, and coupled on-shell `(00)+(ij)+EOM` solver `solve_frw_on_shell` — verifying mutual consistency `|Ḣ_(ij) − Ḣ_(00)| = O(β²)` (`1.5e-8` at `β = 10⁻⁴`).
   - Exact jet-level `lambda_G_grad_from_jets`, `lambda_G_fluid`, `w_eff`, and `w_Λ = −1 − Λ̇_G/(3H Λ_G)` verified on de Sitter (`w_Λ = −1`), vacuum power laws (`w_Λ → −1 + 4/(3n) = 1 + 2 w_eff`), and slow-roll scalar inflation (`w_eff, w_Λ → −1`).
 
-### 3.1 `gfe/simulate.py` — first simulation
+### 3.1 `gfe/simulate.py` — first simulation — **DONE**
 
-Two candidate targets, now both unblocked:
+Implemented the order-reduced free-evolution flat-FRW scalar-field simulator
+(`simulate_frw`, `simulate_frw_gr`, `compare_with_gr`, `massless_gr_analytic`)
+plus CLI report `scripts/run_frw_simulation.py` and 7 regression tests in
+`tests/test_simulate.py`.
 
-| Option | Pro | Con |
-|---|---|---|
-| FRW background evolution with scalar matter + `Λ_G(t)` tracked *(recommended first)* | directly extends Rung 3; exercises `Λ_G(t)` dynamically and monitors `E_00(t)` | needs order-reduced / perturbative treatment of 4th-order `D_μν` |
-| Spherically symmetric relaxation around Schwarzschild | reuses gate-B machinery; probes the `O(β²)` (`r⁻⁴` / `C³`) corrections now that `O(β)` protection is confirmed | static only |
+- Vectorised `gfe/jet.py` (`curvature_jet`, `ricci_tensor_jet`,
+  `ricci_scalar_jet`, `covariant_form_metric_jet`, `form_metric_jet`,
+  `_flatten_cov_2form_jet`, `Jet._align`, `Jet.__mul__`, `einsum_deriv`), cutting
+  `frw_field_equations` from `450 ms/call` to `25.8 ms/call` (**17.4×** faster)
+  with lazy backwards-compatible `_CurvatureDict` access for legacy keys.
+- Initializes `(H_0, Ḣ_0, φ̈_0)` on-shell via `solve_frw_on_shell`, then freely
+  evolves `(N, H, φ, φ̇)` using `(ij)` + dressed EOM (`solve_hdot_from_ij`) with
+  warm-started Newton guesses, never re-imposing `(00)` during integration.
+- Verified (`docs/validation.md` §L):
+  - `|H_GfE − H_GR| = O(β)` (`max|ΔH|/β ≈ 0.134–0.152`), while free-evolution
+    constraint drift stays `|E_00(t)| = O(β²)` (`1.06e-3 → 1.04e-5 → 8.53e-8` at
+    `β = 10⁻², 10⁻³, 10⁻⁴`, `n_steps=40`).
+  - Massless stiff scalar: dressed Noether charge `a³[G_(1)]⁰₀φ̇` drifts at
+    `O(β²)` (`4.45e-7` at `β = 10⁻³`), **1,362×** tighter than the `O(β)` bare
+    charge `a³φ̇` (`6.06e-4`).
+  - Slow-roll massive scalar (`φ₀=0.8, φ̇₀=−0.05, m²=0.25`): smooth accelerating
+    evolution tracking `Λ_G(t)`, `w_eff(t)`, `w_Λ(t)`, and exact continuity
+    `−ρ̇_Λ = 3H(ρ_Λ + p_Λ)` to `< 1e-13`.
 
+The optional secondary target (static spherically symmetric relaxation around
+Schwarzschild to probe `O(β²)` / `C³` corrections) remains unstarted.
 Must respect the arXiv:2609.03082 hyperbolicity condition if perturbing off FRW.
 
 ### 3.2 The general-ζ branch needs a real reference
@@ -457,13 +476,12 @@ Not blockers, but they should not be lost.
 
 ## Remaining sequence
 
-Phases 1, 2, and Phase 3.0 (exact derivatives, conventions, Gates A/B/C, the
-Bianchi/Noether audits, and FRW Rungs 1–3) are complete. What remains:
+Phases 1, 2, 3.0, and 3.1 (exact derivatives, conventions, Gates A/B/C, the
+Bianchi/Noether audits, FRW Rungs 1–3, and the dynamical FRW scalar simulator)
+are complete. What remains:
 
-1. **Phase 3.1 (`gfe/simulate.py`)** — first dynamical FRW scalar-field simulation
-   integrating the order-reduced Rung 3 system (`solve_hdot_from_ij` /
-   `solve_frw_on_shell`), tracking `Λ_G(t)`, `w_eff(t)`, `w_Λ(t)`, and monitoring
-   `E_00(t)` (and optionally static Schwarzschild relaxation).
-2. **Hygiene & hardening** — wire finite-`β` `einstein_residual` into Gate A `run()`,
+1. **Hygiene & hardening** — wire finite-`β` `einstein_residual` into Gate A `run()`,
    add a non-diagonal metric test background, and add a low-coupling [P1] Eq. (45)–(46)
    check for the general Dirac–Kähler `(φ, ω, ζ)` branch.
+2. **Optional next physics target** — static spherically symmetric relaxation
+   around Schwarzschild to probe the `O(β²)` (`r⁻⁴` / `C³`) corrections.
