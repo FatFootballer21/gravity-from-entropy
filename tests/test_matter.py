@@ -902,3 +902,228 @@ def test_gr_solution_still_a_solution_with_matter_dressing_in_the_limit():
     assert residuals[-1] < 1e-3
     assert residuals[1] / residuals[0] == pytest.approx(0.1, rel=0.1)
     assert residuals[2] / residuals[1] == pytest.approx(0.1, rel=0.1)
+
+
+# --------------------------------------------------------------------------
+# External reference for the general Dirac-Kahler (phi, omega, zeta) branch:
+# [P1] Eq. (45)-(46) low-coupling limit on curved diagonal & non-diagonal metrics
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bg_name", ["frw-powerlaw", "pg-desitter"])
+def test_general_dirac_kahler_linear_trace_matches_p1_eq45_eq46(bg_name):
+    """Exact O(alpha, beta) expansion `Tr_F(I - Theta)` equals [P1] Eq. (45)-(46)
+    for arbitrary unrestricted `(phi, omega, zeta)` on curved Lorentzian metrics."""
+    from gfe.derivatives import (
+        christoffel_exact,
+        desitter_pg_exact,
+        frw_exact_powerlaw,
+        ricci_exact,
+        ricci_scalar_exact,
+        riemann_exact,
+    )
+    from gfe.matter import low_coupling_dirac_kahler_lagrangian
+
+    if bg_name == "frw-powerlaw":
+        em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+        pt = np.array([2.0, 0.3, -0.2, 0.1])
+    else:
+        em = desitter_pg_exact(0.4)
+        pt = np.array([0.0, 1.2, 1.1, 0.3])
+
+    g = em.metric(pt)
+    g_inv = np.linalg.inv(g)
+    gamma, _ = christoffel_exact(em, pt)
+    R = ricci_scalar_exact(em, pt)
+    ric = ricci_exact(em, pt)
+    riem_low = np.einsum("rl,lsmn->rsmn", g, riemann_exact(em, pt))
+    curv = curvature_blocks(R, ric, riem_low)
+
+    rng = np.random.default_rng(1234)
+    phi = 0.7
+    dphi = rng.normal(scale=0.3, size=4)
+    omega = rng.normal(scale=0.3, size=4)
+    domega = rng.normal(scale=0.3, size=(4, 4))
+    Z_raw = rng.normal(scale=0.3, size=(4, 4))
+    zeta = 0.5 * (Z_raw - Z_raw.T)
+    dZ_raw = rng.normal(scale=0.3, size=(4, 4, 4))
+    dzeta = 0.5 * (dZ_raw - np.swapaxes(dZ_raw, 1, 2))
+    m_sq, xi = 0.3, 0.15
+
+    mb = matter_blocks(
+        phi, dphi, m_sq=m_sq, xi=xi, ricci_scalar=R,
+        omega=omega, zeta=zeta, dphi=dphi, domega=domega, dzeta=dzeta,
+        gamma=gamma, g_inv=g_inv,
+    )
+    alpha, beta = 2.0e-5, 1.0e-5
+    th = theta_sectors(g, g_inv, mb, curv, alpha=alpha, beta=beta)
+    # Leading-order expansion of -Tr_F ln Theta is Tr_F(I - Theta)
+    linear_L = (
+        (1.0 - float(th[0].reshape(())))
+        + float(np.trace(np.eye(4) - th[1]))
+        + float(np.trace(np.eye(6) - th[2]))
+    )
+    expected = low_coupling_dirac_kahler_lagrangian(
+        g_inv, phi, dphi, omega, domega, zeta, dzeta, gamma, R, alpha, beta,
+        m_sq=m_sq, xi=xi,
+    )
+    assert abs(expected) > 1e-6
+    assert linear_L == pytest.approx(expected, rel=1e-11)
+
+
+@pytest.mark.parametrize("bg_name", ["frw-powerlaw", "pg-desitter"])
+def test_general_dirac_kahler_full_gqre_lagrangian_converges_to_p1_eq45_eq46(bg_name):
+    """Full nonlinear `L = -sum_n sum ln(eigenvalues(Theta_(n)))` with all three
+    Dirac-Kahler sectors `(phi, omega, zeta)` active converges linearly in coupling
+    to [P1] Eq. (45)-(46) with a strictly real positive spectrum (zero warnings)."""
+    from gfe.derivatives import (
+        christoffel_exact,
+        desitter_pg_exact,
+        frw_exact_powerlaw,
+        ricci_exact,
+        ricci_scalar_exact,
+        riemann_exact,
+    )
+    from gfe.matter import low_coupling_dirac_kahler_lagrangian
+
+    if bg_name == "frw-powerlaw":
+        em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+        pt = np.array([2.0, 0.3, -0.2, 0.1])
+    else:
+        em = desitter_pg_exact(0.4)
+        pt = np.array([0.0, 1.2, 1.1, 0.3])
+
+    g = em.metric(pt)
+    g_inv = np.linalg.inv(g)
+    gamma, _ = christoffel_exact(em, pt)
+    R = ricci_scalar_exact(em, pt)
+    ric = ricci_exact(em, pt)
+    riem_low = np.einsum("rl,lsmn->rsmn", g, riemann_exact(em, pt))
+    curv = curvature_blocks(R, ric, riem_low)
+
+    # Purely spatial 1-forms and spatial-spatial 2-forms keep M_(n) g_(n)^{-1}
+    # positive-semidefinite on Lorentzian metrics so Theta has a real spectrum.
+    phi = 0.65
+    dphi = np.array([0.0, 0.35, -0.2, 0.15])
+    omega = np.array([0.0, 0.25, 0.18, -0.12])
+    domega = np.zeros((4, 4))
+    domega[1, 2] = 0.4
+    domega[2, 3] = -0.3
+    domega[3, 1] = 0.25
+    domega[1, 1] = 0.2  # nonzero divergence delta omega
+    zeta = np.zeros((4, 4))
+    zeta[1, 2] = 0.3
+    zeta[2, 1] = -0.3
+    zeta[2, 3] = -0.2
+    zeta[3, 2] = 0.2
+    dzeta = np.zeros((4, 4, 4))
+    dzeta[1, 1, 2] = 0.35
+    dzeta[1, 2, 1] = -0.35
+    dzeta[2, 2, 3] = -0.25
+    dzeta[2, 3, 2] = 0.25
+    m_sq, xi = 0.3, 0.15
+
+    mb = matter_blocks(
+        phi, dphi, m_sq=m_sq, xi=xi, ricci_scalar=R,
+        omega=omega, zeta=zeta, dphi=dphi, domega=domega, dzeta=dzeta,
+        gamma=gamma, g_inv=g_inv,
+    )
+
+    rel_errs = []
+    for eps in (1e-4, 1e-5, 1e-6):
+        alpha = 2.0 * eps
+        beta = eps
+        th = theta_sectors(g, g_inv, mb, curv, alpha=alpha, beta=beta)
+        L = 0.0
+        for n in (0, 1, 2):
+            w = eigenvalues(th[n])
+            L -= float(np.sum(np.log1p(w - 1.0)))
+        L_pred = low_coupling_dirac_kahler_lagrangian(
+            g_inv, phi, dphi, omega, domega, zeta, dzeta, gamma, R, alpha, beta,
+            m_sq=m_sq, xi=xi,
+        )
+        rel_errs.append(abs(L - L_pred) / abs(L_pred))
+
+    assert rel_errs[-1] < 1e-5
+    assert rel_errs[0] / rel_errs[1] == pytest.approx(10.0, rel=0.05)
+    assert rel_errs[1] / rel_errs[2] == pytest.approx(10.0, rel=0.05)
+
+
+def test_general_dirac_kahler_eq45_each_term_is_nonvacuous():
+    """Toggling each piece (`omega`, `domega`, `zeta`, `dzeta`, `dphi.delta_zeta`,
+    `m_sq`, `xi`) shifts `L` by the exact [P1] Eq. (45)-(46) delta."""
+    from gfe.derivatives import (
+        christoffel_exact,
+        frw_exact_powerlaw,
+        ricci_exact,
+        ricci_scalar_exact,
+        riemann_exact,
+    )
+    from gfe.matter import low_coupling_dirac_kahler_lagrangian
+
+    em = frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0)
+    pt = np.array([2.0, 0.3, -0.2, 0.1])
+    g = em.metric(pt)
+    g_inv = np.linalg.inv(g)
+    gamma, _ = christoffel_exact(em, pt)
+    R = ricci_scalar_exact(em, pt)
+    ric = ricci_exact(em, pt)
+    riem_low = np.einsum("rl,lsmn->rsmn", g, riemann_exact(em, pt))
+    curv = curvature_blocks(R, ric, riem_low)
+
+    alpha, beta = 1e-5, 5e-6
+    base = dict(
+        phi=0.6,
+        dphi=np.array([0.0, 0.3, -0.15, 0.1]),
+        omega=np.array([0.0, 0.25, 0.15, -0.1]),
+        domega=np.array([
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.2, 0.35, 0.0],
+            [0.0, 0.0, 0.0, -0.25],
+            [0.0, 0.2, 0.0, 0.0],
+        ]),
+        zeta=np.array([
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.3, 0.0],
+            [0.0, -0.3, 0.0, -0.2],
+            [0.0, 0.0, 0.2, 0.0],
+        ]),
+        dzeta=np.zeros((4, 4, 4)),
+        m_sq=0.3,
+        xi=0.2,
+    )
+    base["dzeta"][1, 1, 2] = 0.4
+    base["dzeta"][1, 2, 1] = -0.4
+
+    def eval_pair(cfg):
+        mb = matter_blocks(
+            cfg["phi"], cfg["dphi"], m_sq=cfg["m_sq"], xi=cfg["xi"], ricci_scalar=R,
+            omega=cfg["omega"], zeta=cfg["zeta"], dphi=cfg["dphi"],
+            domega=cfg["domega"], dzeta=cfg["dzeta"], gamma=gamma, g_inv=g_inv,
+        )
+        th = theta_sectors(g, g_inv, mb, curv, alpha=alpha, beta=beta)
+        L = sum(-float(np.sum(np.log1p(eigenvalues(th[n]) - 1.0))) for n in (0, 1, 2))
+        L_pred = low_coupling_dirac_kahler_lagrangian(
+            g_inv, cfg["phi"], cfg["dphi"], cfg["omega"], cfg["domega"],
+            cfg["zeta"], cfg["dzeta"], gamma, R, alpha, beta,
+            m_sq=cfg["m_sq"], xi=cfg["xi"],
+        )
+        return L, L_pred
+
+    L_base, P_base = eval_pair(base)
+    variants = [
+        ("zero_omega", {"omega": np.zeros(4)}),
+        ("zero_domega", {"domega": np.zeros((4, 4))}),
+        ("zero_zeta", {"zeta": np.zeros((4, 4))}),
+        ("zero_dzeta", {"dzeta": np.zeros((4, 4, 4))}),
+        ("flip_dzeta_sign", {"dzeta": -base["dzeta"]}),  # isolates dphi . delta_zeta cross-term
+        ("zero_m_sq", {"m_sq": 0.0}),
+        ("zero_xi", {"xi": 0.0}),
+    ]
+    for label, override in variants:
+        cfg = {**base, **override}
+        L_v, P_v = eval_pair(cfg)
+        dL = L_base - L_v
+        dP = P_base - P_v
+        assert abs(dP) > 1e-8, f"{label} did not move L_pred"
+        assert dL == pytest.approx(dP, rel=1e-3), label

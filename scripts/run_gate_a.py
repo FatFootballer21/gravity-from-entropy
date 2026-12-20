@@ -42,6 +42,10 @@ def main() -> int:
           f"  (slope {result['slope']['slope']:.6f})")
     print(f"L = 3 beta R               : {result['lagrangian_coefficient']:.9f}"
           f" x (target 1.0)")
+    fe = result["field_equation"]
+    print(f"Eq. (66)-(68) -> 3 G_munu  : {result['field_equation_reduces_to_gr']}"
+          f"  (slope {fe['slope']:.4f}, rel_err {fe['smallest_beta_rel_error']:.3e},"
+          f" Lambda_G {fe['smallest_beta_lambda_G']:.3e})")
 
     print()
     print(f"PASSED: {result['passed']}")

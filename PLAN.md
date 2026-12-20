@@ -2,7 +2,7 @@
 
 **Project:** numerical solver for Bianconi's *Gravity from Entropy* (GfE).
 **Home:** `/Users/tudoreftimie/Documents/glitch_project_2.0`
-**Last updated:** gates A, B and C all **PASS**; Phase 3 Rungs 1–3 and Phase 3.1 (`gfe/simulate.py`) **DONE** (full Eq. (66)–(68) contracted Bianchi `∇·LHS = 0`, 4D dressed-matter Noether identity, on-shell `(00)+(ij)` FRW solver, dynamical order-reduced FRW simulation tracking `Λ_G(t)`, `w_eff(t)`, `w_Λ(t)`, `E_00(t)`); 90/90 audit checks in `tests/test_audit.py`; suite = **414 passed, 0 xfailed**.
+**Last updated:** gates A, B and C all **PASS**; Phase 3 Rungs 1–3, Phase 3.1 (`gfe/simulate.py`), and all hygiene & hardening items **DONE** (Gate A finite-`β` `einstein_residual`, non-diagonal Painlevé–Gullstrand Schwarzschild & de Sitter backgrounds, general Dirac–Kähler [P1] Eq. (45)–(46) low-coupling reference); 90/90 audit checks in `tests/test_audit.py`; suite = **427 passed, 0 xfailed**.
 
 This file is the forward-looking counterpart to `docs/formalism.md` (the
 specification, with equations and sources) and `docs/validation.md` (results and
@@ -24,11 +24,11 @@ Implemented and tested:
 |---|---|---|
 | `gfe/metric.py` | metric, Christoffel, Riemann, Ricci, covariant/contravariant form metrics | done |
 | `gfe/forms.py` | form-degree metrics, flattening, `N_(n)`, spectra, cancellation-free `Λ_G` + `lambda_G_grad_from_jets` | done |
-| `gfe/derivatives.py` | exact metric derivatives + curvature (flat, Schwarzschild, FRW linear/power-law, de Sitter) | done |
+| `gfe/derivatives.py` | exact metric derivatives + curvature (flat, Schwarzschild, FRW linear/power-law, de Sitter, non-diagonal PG Schwarzschild & PG de Sitter) | done |
 | `gfe/backgrounds_{derivs,christoffel}.py` | symbolically generated 3rd/4th metric derivatives and Christoffel orders 0–3 | done |
 | `gfe/jet.py` | vectorised order-2 Taylor jets, `curvature_jet`, `theta_jets`, `gfield_jets_from_theta` | done |
 | `gfe/calculus.py` | covariant derivatives, exterior derivative, `δ` on 1- and 2-forms, `D\|Φ⟩` | done, 3-route verified |
-| `gfe/matter.py` | `M_(n)` blocks, `scalar_matter_jets`, `canonical_scalar_matter_jets`, bare & dressed `T_μν`, `Θ_(n)` | done; general-ζ branch consistency-only |
+| `gfe/matter.py` | `M_(n)` blocks, `scalar_matter_jets`, `canonical_scalar_matter_jets`, bare & dressed `T_μν`, `Θ_(n)`, `low_coupling_dirac_kahler_lagrangian` | done (general-ζ verified against [P1] Eq. 45–46) |
 | `gfe/variations.py` | field equations Eq. (66)–(68), exact jet `D_μν`, `β ↔ G_N` | done; `∇·LHS = 0` verified to `1e-11` |
 | `gfe/frw_dynamics.py` | flat-FRW `(H, Ḣ)` mode basis, vacuum constraint, exact FRW Christoffel jets, full Eq. (66)–(68) `(00)+(ij)` solver, `w_eff`/`w_Λ` | **done (Phase 3 Rungs 1–3)** |
 | `gfe/backgrounds/*` | flat, Schwarzschild, FRW helpers | done |
@@ -439,12 +439,16 @@ The optional secondary target (static spherically symmetric relaxation around
 Schwarzschild to probe `O(β²)` / `C³` corrections) remains unstarted.
 Must respect the arXiv:2609.03082 hyperbolicity condition if perturbing off FRW.
 
-### 3.2 The general-ζ branch needs a real reference
+### 3.2 The general-ζ branch external reference — **DONE**
 
-`M_(2) ∝ (dω)⊗(dω)` and the `+ δζ` cross term (plus `(m² + ξR)|Φ⟩⟨Φ|` mass terms)
-are wired and bug-fixed on curved Lorentzian metrics, but still only *internally*
-consistent. Add an `O(α)` low-coupling check against [P1] Eq. (45)–(46) for nonzero
-`(φ, ω, ζ)` as a first external reference.
+Added `low_coupling_dirac_kahler_lagrangian` in `gfe/matter.py` implementing
+[P1] Eq. (45)–(46) directly from the covariant form inner products, and verified
+the general `(φ, ω, ζ)` branch against it on both curved FRW and non-diagonal
+Painlevé–Gullstrand de Sitter (`tests/test_matter.py`): exact linear trace
+agreement to `1e-11`, full nonlinear GQRE Lagrangian `-Σ ln λ` linear
+convergence across three decades (`1e-4..1e-6`, zero warnings), and individual
+non-vacuous sensitivity checks on `ω`, `dω`, `ζ`, `dζ`, the `dφ·δζ` cross-term,
+`m²`, and `ξR`.
 
 ### 3.3 Deferred by design (not in v1)
 
@@ -466,22 +470,25 @@ Not blockers, but they should not be lost.
 1. ~~**Is `α′ = 1/6` an input or a prediction?**~~ **RESOLVED: `α′ = 1` (prediction).**
 2. ~~**The factor 100 in gate B (discrepancy B.1).**~~ **WITHDRAWN:** transcription
    bug in our own test prefactor; Eq. (37) → (38) → (41)/(43) hold exactly.
-3. **Eq. (66)–(68) on a non-diagonal metric.** All current generated backgrounds
-   (flat, Schwarzschild, FRW linear/power-law, de Sitter) are diagonal. Off-diagonal
-   matter (`φ(t, x)`) now passes symmetry and `Θ₁` index checks, but a genuinely
-   non-diagonal metric (e.g. Painlevé–Gullstrand Schwarzschild or a Kerr slice)
-   would test every metric-slot contraction with `g_μν ≠ 0` (`μ ≠ ν`).
+3. ~~**Eq. (66)–(68) on a non-diagonal metric.**~~ **RESOLVED:** added generated
+   non-diagonal Painlevé–Gullstrand Schwarzschild (`g_01 = √(Rs/r)`) and
+   Painlevé–Gullstrand de Sitter (`g_01 = −Hr`) backgrounds in `gfe/derivatives.py`
+   (`tests/test_nondiagonal_metric.py`); Gate A traces, `Λ_G` coordinate
+   invariance, `D_μν = 0` on PG de Sitter, `O(β²)` protection on PG Schwarzschild,
+   `∇·LHS = 0` (`< 1e-9`), and the full 4D massive-scalar Noether identity
+   (`∇^μ E_μν + κ(∇_μ J^μ − G_(0)V′)∂_νψ = 0`, `< 1e-7`) all pass with zero
+   metric-slot discrepancies.
 
 ---
 
 ## Remaining sequence
 
-Phases 1, 2, 3.0, and 3.1 (exact derivatives, conventions, Gates A/B/C, the
-Bianchi/Noether audits, FRW Rungs 1–3, and the dynamical FRW scalar simulator)
-are complete. What remains:
+Phases 1, 2, 3.0, 3.1, and all hygiene & hardening items (exact derivatives
+including non-diagonal PG metrics, conventions, Gates A/B/C incl. finite-`β`
+`einstein_residual` in Gate A, the Bianchi/Noether audits, general Dirac–Kähler
+[P1] Eq. (45)–(46) verification, FRW Rungs 1–3, and the dynamical FRW scalar
+simulator) are complete. What remains:
 
-1. **Hygiene & hardening** — wire finite-`β` `einstein_residual` into Gate A `run()`,
-   add a non-diagonal metric test background, and add a low-coupling [P1] Eq. (45)–(46)
-   check for the general Dirac–Kähler `(φ, ω, ζ)` branch.
-2. **Optional next physics target** — static spherically symmetric relaxation
-   around Schwarzschild to probe the `O(β²)` (`r⁻⁴` / `C³`) corrections.
+1. **Optional next physics target** — static spherically symmetric relaxation
+   around Schwarzschild to probe the `O(β²)` (`r⁻⁴` / `C³`) corrections (or
+   updated user roadmap).

@@ -180,7 +180,25 @@ def test_gate_a_passes():
     assert result["sectors_0_1_agree_with_R"] is True
     assert result["sector_2_agrees_with_R"] is True
     assert result["linear_in_beta"] is True
+    assert result["field_equation_reduces_to_gr"] is True
     assert result["lagrangian_coefficient"] == pytest.approx(1.0, abs=1e-8)
+    fe = result["field_equation"]
+    assert fe["slope"] == pytest.approx(1.0, abs=0.05)
+    assert fe["smallest_beta_rel_error"] < 1e-4
+    assert fe["smallest_beta_D_norm"] < 1e-3
+    assert fe["smallest_beta_lambda_G"] < 1e-3
+
+
+def test_field_equation_gr_limit_on_ricci_flat_schwarzschild():
+    """On Ricci-flat Schwarzschild, `3 G = 0` and finite-beta `|LHS| = O(beta^2)`."""
+    from gfe.validate.gr_limit import field_equation_gr_limit
+
+    em = schwarzschild_exact(1.0)
+    pt = np.array([0.0, 4.0, 1.1, 0.3])
+    fe = field_equation_gr_limit(em, pt, betas=(1e-2, 1e-3, 1e-4))
+    assert fe["passed"] is True
+    assert fe["slope"] == pytest.approx(2.0, abs=0.05)
+    assert fe["smallest_beta_rel_error"] < 1e-9
 
 
 def test_flatten_form_sector_two_uses_the_covariant_form_metric():

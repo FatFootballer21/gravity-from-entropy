@@ -48,8 +48,10 @@ __all__ = [
     "ExactMetric",
     "flat_metric",
     "schwarzschild_exact",
+    "painleve_gullstrand_exact",
     "frw_exact",
     "desitter_exact",
+    "desitter_pg_exact",
     "frw_exact_powerlaw",
     "christoffel_exact",
     "dchristoffel_exact",
@@ -335,6 +337,148 @@ def schwarzschild_exact(Rs: float = 1.0) -> ExactMetric:
             ddddmetric=_fourth_from_table(schwarzschild_dddd, params),
         ),
         "schwarzschild",
+        params,
+    )
+
+
+def painleve_gullstrand_exact(Rs: float = 1.0) -> ExactMetric:
+    """Schwarzschild in Painleve-Gullstrand coordinates (non-diagonal g_01 != 0).
+
+        ds^2 = -(1 - Rs/r) dt^2 + 2 sqrt(Rs/r) dt dr + dr^2 + r^2 dtheta^2 + r^2 sin^2(theta) dphi^2
+
+    Exact Ricci-flat metric with genuinely non-diagonal g_{mu nu}, g^{mu nu},
+    and 2-form metric g_(2), used to test every metric-slot contraction with
+    g_{mu nu} != 0 (mu != nu) across the full Eq. (66)-(68) pipeline.
+    """
+    if Rs <= 0:
+        raise ValueError(f"Rs must be positive, got {Rs!r}")
+    d = 4
+
+    def metric(coords):
+        _, r, th, _ = coords
+        v = np.sqrt(Rs / r)
+        s = np.sin(th)
+        g = np.zeros((d, d), dtype=float)
+        g[0, 0] = -(1.0 - Rs / r)
+        g[0, 1] = v
+        g[1, 0] = v
+        g[1, 1] = 1.0
+        g[2, 2] = r * r
+        g[3, 3] = r * r * s * s
+        return g
+
+    def dmetric(coords):
+        _, r, th, _ = coords
+        v = np.sqrt(Rs / r)
+        vp = -0.5 * v / r
+        s, c = np.sin(th), np.cos(th)
+        out = np.zeros((d, d, d), dtype=float)
+        out[1, 0, 0] = -Rs / (r * r)
+        out[1, 0, 1] = vp
+        out[1, 1, 0] = vp
+        out[1, 2, 2] = 2.0 * r
+        out[1, 3, 3] = 2.0 * r * s * s
+        out[2, 3, 3] = 2.0 * r * r * s * c
+        return out
+
+    def ddmetric(coords):
+        _, r, th, _ = coords
+        v = np.sqrt(Rs / r)
+        vpp = 0.75 * v / (r * r)
+        s, c = np.sin(th), np.cos(th)
+        out = np.zeros((d, d, d, d), dtype=float)
+        out[1, 1, 0, 0] = 2.0 * Rs / (r**3)
+        out[1, 1, 0, 1] = vpp
+        out[1, 1, 1, 0] = vpp
+        out[1, 1, 2, 2] = 2.0
+        out[1, 1, 3, 3] = 2.0 * s * s
+        out[1, 2, 3, 3] = 4.0 * r * s * c
+        out[2, 1, 3, 3] = 4.0 * r * s * c
+        out[2, 2, 3, 3] = 2.0 * r * r * (c * c - s * s)
+        return out
+
+    from .backgrounds_derivs import (
+        painleve_gullstrand_ddd,
+        painleve_gullstrand_dddd,
+    )
+
+    params = [float(Rs)]
+    return _attach_gamma_tables(
+        ExactMetric(
+            metric,
+            dmetric,
+            ddmetric,
+            name=f"painleve_gullstrand(Rs={Rs})",
+            dddmetric=_third_from_table(painleve_gullstrand_ddd, params),
+            ddddmetric=_fourth_from_table(painleve_gullstrand_dddd, params),
+        ),
+        "painleve_gullstrand",
+        params,
+    )
+
+
+def desitter_pg_exact(H: float = 1.0) -> ExactMetric:
+    """de Sitter in Painleve-Gullstrand coordinates (non-diagonal g_01 = -H r).
+
+        ds^2 = -(1 - H^2 r^2) dt^2 - 2 H r dt dr + dr^2 + r^2 dtheta^2 + r^2 sin^2(theta) dphi^2
+
+    Maximally symmetric curved background (R_{mu nu} = 3 H^2 g_{mu nu}, R = 12 H^2,
+    K = 24 H^4) with genuinely non-diagonal metric, inverse metric, Ricci tensor,
+    and 2-form metric g_(2).
+    """
+    if H <= 0:
+        raise ValueError(f"H must be positive, got {H!r}")
+    d = 4
+
+    def metric(coords):
+        _, r, th, _ = coords
+        s = np.sin(th)
+        g = np.zeros((d, d), dtype=float)
+        g[0, 0] = -(1.0 - H * H * r * r)
+        g[0, 1] = -H * r
+        g[1, 0] = -H * r
+        g[1, 1] = 1.0
+        g[2, 2] = r * r
+        g[3, 3] = r * r * s * s
+        return g
+
+    def dmetric(coords):
+        _, r, th, _ = coords
+        s, c = np.sin(th), np.cos(th)
+        out = np.zeros((d, d, d), dtype=float)
+        out[1, 0, 0] = 2.0 * H * H * r
+        out[1, 0, 1] = -H
+        out[1, 1, 0] = -H
+        out[1, 2, 2] = 2.0 * r
+        out[1, 3, 3] = 2.0 * r * s * s
+        out[2, 3, 3] = 2.0 * r * r * s * c
+        return out
+
+    def ddmetric(coords):
+        _, r, th, _ = coords
+        s, c = np.sin(th), np.cos(th)
+        out = np.zeros((d, d, d, d), dtype=float)
+        out[1, 1, 0, 0] = 2.0 * H * H
+        out[1, 1, 2, 2] = 2.0
+        out[1, 1, 3, 3] = 2.0 * s * s
+        out[1, 2, 3, 3] = 4.0 * r * s * c
+        out[2, 1, 3, 3] = 4.0 * r * s * c
+        out[2, 2, 3, 3] = 2.0 * r * r * (c * c - s * s)
+        return out
+
+    from .backgrounds_derivs import desitter_pg_ddd, desitter_pg_dddd
+
+    params = [float(H)]
+    return _attach_gamma_tables(
+        ExactMetric(
+            metric,
+            dmetric,
+            ddmetric,
+            name=f"desitter_pg(H={H})",
+            dddmetric=_third_from_table(desitter_pg_ddd, params),
+            ddddmetric=_fourth_from_table(desitter_pg_dddd, params),
+        ),
+        "desitter_pg",
         params,
     )
 

@@ -76,6 +76,7 @@ __all__ = [
     "scalar_derivatives",
     "scalar_matter_jets",
     "canonical_scalar_matter_jets",
+    "low_coupling_dirac_kahler_lagrangian",
 ]
 
 
@@ -810,3 +811,76 @@ def matter_equation_splitting(
     if abs(denom) < 1e-300:
         raise ValueError("A_0 + alpha U |phi|^2 vanishes; scalar equation singular")
     return {"scalar_residual": div_J - U * phi / denom, "closure": "dJ = 0"}
+
+
+def low_coupling_dirac_kahler_lagrangian(
+    g_inv: np.ndarray,
+    phi: complex,
+    dphi: np.ndarray,
+    omega: np.ndarray | None,
+    domega: np.ndarray | None,
+    zeta: np.ndarray | None,
+    dzeta: np.ndarray | None,
+    gamma: np.ndarray,
+    ricci_scalar: float,
+    alpha: float,
+    beta: float,
+    m_sq: float = 0.0,
+    xi: float = 0.0,
+) -> float:
+    """Closed-form low-coupling GQRE Lagrangian of [P1] Eq. (45)-(46).
+
+    For `alpha, beta -> 0`, the GQRE action `L = -Tr_F ln Theta` for a general
+    Dirac-Kahler field `|Phi> = phi + omega + zeta` expands to
+
+        L = 3 beta R
+            - alpha <Phi| D gtilde^{-1} D |Phi>
+            - alpha (m^2 + xi R) (|phi|^2 + omegabar^mu omega_mu + zetabar^{mu nu} zeta_{mu nu}),
+
+    where `<Phi| D gtilde^{-1} D |Phi>` sums the degree-0, degree-1, and
+    degree-2 kinetic norms
+
+        |delta omega|^2
+        + g^{mu nu} (d_mu phibar + (delta zetabar)_mu) (d_nu phi + (delta zeta)_nu)
+        + g^{mu rho} g^{nu sig} (d omega)_{mu nu}^* (d omega)_{rho sig},
+
+    matching the full-tensor contraction of [P1] Eq. (30), (45)-(46).
+    This function computes Eq. (45)-(46) directly from the field inner products
+    (without building `matter_blocks` or `theta_sectors`) so it serves as an
+    independent external reference for the general `(phi, omega, zeta)` branch.
+    """
+    g_inv = np.asarray(g_inv, dtype=float)
+    d = g_inv.shape[0]
+    dphi_arr = np.asarray(dphi, dtype=complex)
+    U = float(m_sq) + float(xi) * float(ricci_scalar)
+
+    if omega is not None:
+        omega_arr = np.asarray(omega, dtype=complex)
+        domega_arr = np.asarray(domega, dtype=complex)
+        nabla_omega = covariant_derivative_1form(omega_arr, domega_arr, gamma)
+        zero_form = -np.einsum("mn,mn->", g_inv, nabla_omega)
+        two_form = exterior_derivative_1form(omega_arr, domega_arr)
+        norm_omega = float(np.einsum("mn,m,n->", g_inv, np.conj(omega_arr), omega_arr).real)
+        norm_domega = float(
+            np.einsum("mr,ns,mn,rs->", g_inv, g_inv, np.conj(two_form), two_form).real
+        )
+    else:
+        zero_form = 0.0j
+        norm_omega = 0.0
+        norm_domega = 0.0
+
+    one_form = dphi_arr.copy()
+    if zeta is not None:
+        zeta_arr = np.asarray(zeta, dtype=complex)
+        dzeta_arr = np.asarray(dzeta, dtype=complex)
+        one_form = one_form + codifferential_2form(zeta_arr, dzeta_arr, gamma, g_inv)
+        norm_zeta = float(
+            np.einsum("mr,ns,mn,rs->", g_inv, g_inv, np.conj(zeta_arr), zeta_arr).real
+        )
+    else:
+        norm_zeta = 0.0
+
+    norm_one = float(np.einsum("mn,m,n->", g_inv, np.conj(one_form), one_form).real)
+    kinetic = float(abs(zero_form) ** 2) + norm_one + norm_domega
+    mass = U * (float(abs(phi) ** 2) + norm_omega + norm_zeta)
+    return 3.0 * float(beta) * float(ricci_scalar) - float(alpha) * (kinetic + mass)

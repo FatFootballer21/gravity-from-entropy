@@ -14,7 +14,7 @@ numerically, and validates them against three reference results.
 - Formalism specification: [docs/formalism.md](docs/formalism.md) (all convention open items resolved).
 - Validation & audit record: [docs/validation.md](docs/validation.md) (Gates A–C, finite-$\beta$ checks, and the full known-answer audit).
 - Forward plan: [PLAN.md](PLAN.md).
-- Test suite: **414 passed, 0 xfailed**; known-answer audit: **90/90 passed** (all sections A–G enforced in `tests/test_audit.py`).
+- Test suite: **427 passed, 0 xfailed**; known-answer audit: **90/90 passed** (all sections A–G enforced in `tests/test_audit.py`).
 
 ## Scope of v1
 
@@ -63,7 +63,7 @@ docs/second_derivatives_comparison.md  FD vs analytic second-derivative benchmar
 PLAN.md                             remaining work, in order, with pass conditions
 gfe/metric.py                       Lorentzian metric, connection, curvature, form metrics
 gfe/forms.py                        0/1/2-form sectors, flattening, spectra, KL/Lambda_G
-gfe/derivatives.py                  exact metric derivatives + curvature (5 backgrounds)
+gfe/derivatives.py                  exact metric derivatives + curvature (7 backgrounds, incl. non-diagonal PG)
 gfe/backgrounds_derivs.py           generated exact 3rd & 4th metric derivatives
 gfe/backgrounds_christoffel.py      generated exact Christoffel tables (orders 0..3)
 gfe/jet.py                          order-2 Taylor jets, curvature/Theta/G-field jets
@@ -80,7 +80,7 @@ scripts/report_finite_beta.py       finite-beta FRW vacuum and scalar dressing r
 scripts/run_frw_simulation.py       Phase 3.1 FRW simulation runner
 scripts/gen_background_derivs.py    symbolic generator for backgrounds_{derivs,christoffel}.py
 scripts/arxiv_watch.py              (deferred) literature monitor
-tests/                              414 pytest tests (incl. full A–G audit, Rung 3, Phase 3.1)
+tests/                              427 pytest tests (incl. A–G audit, Rung 3, Phase 3.1, non-diagonal PG)
 ```
 
 ## Tests

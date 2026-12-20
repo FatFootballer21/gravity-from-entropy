@@ -1703,3 +1703,19 @@ Initial data are placed on `(00)+(ij)+EOM` once via `solve_frw_on_shell`, then `
 ### L.3 Physical trajectories and dressed Noether charge conservation
 - **Massive scalar slow-roll/accelerating run** (`φ₀=0.8, φ̇₀=-0.05, m²=0.25, β=1e-3, t∈[0, 2], n_steps=40`): `N` grows to `1.52348`, `w_eff` rolls smoothly `-0.96906 → -0.88968`, `w_Λ` rolls `-0.92473 → -0.77632`, `Λ_G` rolls `1.0996e-2 → 5.1770e-3`, with `max|E_00|=1.038e-4`, `max|E_ii|=4.833e-12`, `max|eom|=6.661e-16`, and exact continuity `−ρ̇_Λ = 3H(ρ_Λ + p_Λ)` to `< 1e-13`.
 - **Massless stiff scalar** (`φ₀=0.0, φ̇₀=0.12, m²=0.0, β=1e-3, t∈[0, 2], n_steps=40`): `w_eff → 0.99976` (GR `+1`), `w_Λ → 2.99943` (GR `+3` from `Λ_G ∝ H⁴ ∝ t⁻⁴`), bare charge `a³φ̇` drifts by `6.056e-4` (`O(β)`), whereas the dressed Noether charge `a³[G_(1)]⁰₀φ̇` drifts by **`4.445e-7`** (`O(β²)`, **1,362×** tighter conservation). At `n_steps=60` over `t∈[0, 1.5]`, `dress/β² = 0.399, 0.419, 0.515` and `E_00/β² = 1.028, 0.989, 0.986` across `β = 10⁻², 10⁻³, 10⁻⁴`.
+
+---
+
+## M. Hygiene & hardening checks
+
+All three hardening items from `PLAN.md` are implemented and verified (13 new tests; total suite: **427 passed**):
+
+1. **Finite-`β` `einstein_residual` wired into Gate A** (`gfe/validate/gr_limit.py`, `scripts/run_gate_a.py`, `tests/test_gate_a.py`):
+   - Added `field_equation_gr_limit(em, coords, betas)` and wired it into `run()` (contributing `field_equation_reduces_to_gr` to `passed`).
+   - On `frw_pl n=1/4`, full Eq. (66)–(68) `LHS` converges to `3 G_{mu nu}` linearly in `β` (**slope `0.9998`**, `rel_err = 1.474e-5`, `Λ_G = 6.713e-7` at `β = 10⁻⁵`). On Ricci-flat Schwarzschild, `|LHS| = O(β²)` (**slope `2.00`**).
+2. **Non-diagonal metric test backgrounds** (`scripts/gen_background_derivs.py`, `gfe/derivatives.py`, `tests/test_nondiagonal_metric.py`):
+   - Added generated Painlevé–Gullstrand Schwarzschild (`painleve_gullstrand_exact`, `g_01 = √(Rs/r)`) and Painlevé–Gullstrand de Sitter (`desitter_pg_exact`, `g_01 = −Hr`), both with genuinely non-diagonal `g`, `g⁻¹`, and flattened `g_(2)` (plus non-diagonal `R_{mu nu} = 3H² g_{mu nu}` on PG de Sitter).
+   - Verified: exact curvature invariants, Gate A traces on non-diagonal PG de Sitter, `Λ_G` coordinate invariance against diagonal Schwarzschild and flat-sliced de Sitter (`< 1e-13`), exact `D_{mu nu} = 0` on PG de Sitter (`< 1e-12`), `O(β²)` protection on PG Schwarzschild, full contracted Bianchi `∇^μ LHS_{mu nu} = 0` (`< 1e-9`) on both non-diagonal metrics, and the 4D off-shell massive-scalar Noether identity on non-diagonal PG Schwarzschild (`< 1e-7`).
+3. **General Dirac–Kähler `(φ, ω, ζ)` low-coupling reference** (`gfe/matter.py`, `tests/test_matter.py`):
+   - Added `low_coupling_dirac_kahler_lagrangian` implementing [P1] Eq. (45)–(46) directly from covariant form inner products.
+   - Verified on both curved FRW and non-diagonal PG de Sitter: exact `O(α, β)` trace identity `Tr_F(I − Θ)` matches Eq. (45)–(46) to `1e-11` for arbitrary random `(φ, ω, ζ)`; full nonlinear GQRE Lagrangian `-Σ ln λ` converges linearly across three decades (`1e-4..1e-6`, zero warnings); and toggling each piece (`ω`, `dω`, `ζ`, `dζ`, `dφ·δζ` cross-term, `m²`, `ξR`) moves `L` by the exact Eq. (45)–(46) delta.

@@ -78,6 +78,7 @@ __all__ = [
     "theta2_beta_trace",
     "leading_order_lagrangian",
     "loglog_slope",
+    "field_equation_gr_limit",
     "run",
 ]
 
@@ -227,18 +228,119 @@ def loglog_slope(betas, lagrangians, R: float) -> dict:
     }
 
 
-def run(*, betas=None, points=None) -> dict:
+def field_equation_gr_limit(
+    em,
+    coords,
+    betas=(1e-3, 1e-4, 1e-5),
+) -> dict:
+    """Verify full finite-beta Eq. (66)-(68) `einstein_residual` -> `3 G_{mu nu}`.
+
+    Evaluates the full jet pipeline (`curvature_jet` -> `theta_jets` ->
+    `gfield_jets_from_theta` -> `second_derivs_from_theta_jets` ->
+    `D_tensor_terms` -> `lambda_G_from_blocks` -> `einstein_residual`) at
+    decreasing `beta` in vacuum and compares against the exact GR target
+    `3 (R_{mu nu} - (1/2) R g_{mu nu})`.
+
+    Pass criteria:
+    * `max |LHS - 3 G|` converges to 0 linearly in `beta` (log-log slope ~ 1);
+    * smallest-`beta` relative deviation `< 1e-4`;
+    * both `max |D_{mu nu}|` and `Lambda_G` vanish linearly in `beta`.
+    """
+    from ..derivatives import ricci_exact, ricci_scalar_exact, riemann_exact
+    from ..forms import lambda_G_from_blocks
+    from ..jet import (
+        _jet_matrix,
+        constant,
+        curvature_jet,
+        gfield_jets_from_theta,
+        theta_jets,
+    )
+    from ..variations import (
+        D_tensor_terms,
+        einstein_residual,
+        second_derivs_from_theta_jets,
+    )
+
+    coords = np.asarray(coords, dtype=float)
+    betas_arr = np.asarray(betas, dtype=float)
+    g = em.metric(coords)
+    d = g.shape[0]
+    ricci = ricci_exact(em, coords)
+    R = ricci_scalar_exact(em, coords)
+    riemann = riemann_exact(em, coords)
+    target = 3.0 * (ricci - 0.5 * R * g)
+    target_scale = max(1.0, float(np.max(np.abs(target))))
+
+    curv = curvature_jet(em, coords)
+    zero_matter = {
+        0: constant(0.0, d),
+        1: _jet_matrix(np.zeros((d, d)), d),
+        2: _jet_matrix(np.zeros((d, d, d, d)), d),
+    }
+
+    errors = []
+    rel_errors = []
+    D_norms = []
+    lambda_Gs = []
+    for beta in betas_arr:
+        theta = theta_jets(curv, zero_matter, 0.0, float(beta))
+        G_jets = gfield_jets_from_theta(curv, theta)
+        blocks = {0: float(G_jets[0].f), 1: G_jets[1].f, 2: G_jets[2].f}
+        sd = second_derivs_from_theta_jets(em, coords, G_jets, curv=curv)
+        D_ten, _ = D_tensor_terms(blocks, sd, g)
+        LG = lambda_G_from_blocks(blocks[0], blocks[1], blocks[2], float(beta))
+        LHS = einstein_residual(blocks, g, ricci, R, riemann, LG, D=D_ten)
+        err = float(np.max(np.abs(LHS - target)))
+        errors.append(err)
+        rel_errors.append(err / target_scale)
+        D_norms.append(float(np.max(np.abs(D_ten))))
+        lambda_Gs.append(float(LG))
+
+    err_arr = np.asarray(errors, dtype=float)
+    slope = (
+        float(np.polyfit(np.log(betas_arr), np.log(err_arr), 1)[0])
+        if len(betas_arr) >= 2 and np.all(err_arr > 0.0)
+        else float("nan")
+    )
+    i_min = int(np.argmin(betas_arr))
+    smallest_rel = float(rel_errors[i_min])
+    smallest_D = float(D_norms[i_min])
+    smallest_LG = float(lambda_Gs[i_min])
+    passed = bool(
+        smallest_rel < 1e-4
+        and smallest_D < 1e-3 * target_scale
+        and smallest_LG < 1e-3 * target_scale
+        and (np.isnan(slope) or abs(slope - 1.0) < 0.05 or slope > 1.5)
+    )
+    return {
+        "betas": list(betas_arr),
+        "errors": errors,
+        "rel_errors": rel_errors,
+        "D_norms": D_norms,
+        "lambda_Gs": lambda_Gs,
+        "slope": slope,
+        "smallest_beta_rel_error": smallest_rel,
+        "smallest_beta_D_norm": smallest_D,
+        "smallest_beta_lambda_G": smallest_LG,
+        "passed": passed,
+    }
+
+
+def run(*, betas=None, points=None, eq_betas=None) -> dict:
     """Run gate A over the exact-derivative backgrounds and report the verdict.
 
     Parameters
     ----------
     betas : sequence of float, optional
-        Couplings for the slope check. Default spans four decades.
+        Couplings for the Lagrangian slope check. Default spans four decades.
     points : sequence of (ExactMetric, coords, label), optional
+    eq_betas : sequence of float, optional
+        Couplings for the finite-beta `einstein_residual` GR-limit check.
+        Defaults to `(1e-3, 1e-4, 1e-5)`.
 
     Returns
     -------
-    dict with keys "sectors", "slope", "passed".
+    dict with keys "sectors", "slope", "field_equation", "passed", ...
     """
     from ..derivatives import frw_exact, frw_exact_powerlaw, schwarzschild_exact
 
@@ -247,6 +349,8 @@ def run(*, betas=None, points=None) -> dict:
         # term bends the log-log fit to a slope of 0.998 and the fit then
         # reports a curvature that is an artefact of the range, not of L.
         betas = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7]
+    if eq_betas is None:
+        eq_betas = [1e-3, 1e-4, 1e-5]
     if points is None:
         points = [
             (frw_exact_powerlaw(1.0, 2.0 / 3.0, 1.0), np.array([2.0, 0.2, -0.1, 0.4]), "frw_pl n=2/3"),
@@ -273,8 +377,8 @@ def run(*, betas=None, points=None) -> dict:
             worst_01 = max(worst_01, abs(t["trace_0"] / R - 1.0), abs(t["trace_1"] / R - 1.0))
             worst_sector2 = max(worst_sector2, abs(kernel2 / R - 1.0))
 
-    # The slope check uses the FRW n=1/4 background, where R != 0.
-    em, coords, _ = points[1]
+    # The slope and field-equation checks use a curved background with R != 0.
+    em, coords, _ = points[1] if len(points) > 1 else points[0]
     R = sector_traces(em, coords)["R"]
     Ls = [leading_order_lagrangian(em, coords, beta=b) for b in betas]
     slope = loglog_slope(betas, Ls, R)
@@ -282,26 +386,23 @@ def run(*, betas=None, points=None) -> dict:
     result_Ls = Ls
     R_used = R
 
-    # Two separate verdicts, deliberately not merged. The equation-level gate
-    # (kappa = 8 pi G_N from sectors 0 and 1) passes. The coefficient-level
-    # gate (L = 3 beta R) cannot pass while sector 2 contributes a
-    # chart-dependent trace -- finding A.1.
+    field_eq = field_equation_gr_limit(em, coords, betas=eq_betas)
+
     sectors_ok = bool(worst_01 < 1e-10)
     sector2_ok = bool(worst_sector2 < 1e-8)
-    # "Linear in beta" is a statement about the SLOPE, not the coefficient.
-    # Separating the two matters: L is linear in beta to 1e-3 while its
-    # coefficient is 25/24 of 3R, and conflating those hid finding A.1 behind
-    # a single unhelpful False.
     slope_ok = bool(abs(slope["slope"] - 1.0) < 1e-3)
+    eq_ok = bool(field_eq["passed"])
 
     return {
         "sectors": sectors,
         "slope": slope,
+        "field_equation": field_eq,
         "betas": list(betas),
         "sectors_0_1_agree_with_R": sectors_ok,
         "sector_2_agrees_with_R": sector2_ok,
         "linear_in_beta": slope_ok,
-        "passed": bool(sectors_ok and sector2_ok and slope_ok),
+        "field_equation_reduces_to_gr": eq_ok,
+        "passed": bool(sectors_ok and sector2_ok and slope_ok and eq_ok),
         # Extrapolate the O(beta) correction away. L/(3 beta R) approaches 1
         # linearly in beta (measured 0.9998658, 0.9999866, 0.9999987, ... for
         # beta = 1e-3 .. 1e-6), so fitting the ratio against beta and taking the

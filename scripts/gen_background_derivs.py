@@ -119,7 +119,74 @@ def _desitter():
     )
 
 
-BACKGROUNDS = (_flat, _schwarzschild, _frw_linear, _frw_powerlaw, _desitter)
+def _painleve_gullstrand():
+    """Schwarzschild in Painleve-Gullstrand coordinates (non-diagonal g_01 != 0).
+
+        ds^2 = -(1 - Rs/r) dt^2 + 2 sqrt(Rs/r) dt dr + dr^2 + r^2 dOmega^2
+
+    Exact Ricci-flat metric with non-diagonal g_{mu nu}, non-diagonal g^{mu nu},
+    and non-diagonal 2-form metric g_(2). Tests every metric-slot contraction
+    with g_{mu nu} != 0 (mu != nu) while preserving the exact coordinate-invariant
+    Schwarzschild checks (R_{mu nu} = 0, K = 12 Rs^2 / r^6, Lambda_G invariance,
+    and nabla.LHS = 0 at finite beta).
+    """
+    t = sp.Symbol("t", real=True)
+    r = sp.Symbol("r", positive=True)
+    th, ph = sp.symbols("theta phi", real=True)
+    Rs = sp.Symbol("Rs", positive=True)
+    v = sp.sqrt(Rs / r)
+    g = sp.Matrix([
+        [-(1 - Rs / r), v, 0, 0],
+        [v, 1, 0, 0],
+        [0, 0, r**2, 0],
+        [0, 0, 0, r**2 * sp.sin(th) ** 2],
+    ])
+    return dict(
+        name="painleve_gullstrand",
+        coords=[t, r, th, ph],
+        g=g,
+        params=[Rs],
+    )
+
+
+def _desitter_pg():
+    """de Sitter in Painleve-Gullstrand coordinates (non-diagonal g_01 = -H r).
+
+        ds^2 = -(1 - H^2 r^2) dt^2 - 2 H r dt dr + dr^2 + r^2 dOmega^2
+
+    Maximally symmetric curved background with non-diagonal g_{mu nu},
+    non-diagonal Ricci tensor R_{mu nu} = 3 H^2 g_{mu nu} != 0, and non-diagonal
+    2-form metric g_(2). Tests Gate A (Tr X_(n) = 12 H^2), D_{mu nu} = 0 at
+    every beta, Lambda_G coordinate invariance vs flat-sliced de Sitter, and
+    nabla.LHS = 0 on a non-diagonal non-Ricci-flat metric.
+    """
+    t = sp.Symbol("t", real=True)
+    r = sp.Symbol("r", positive=True)
+    th, ph = sp.symbols("theta phi", real=True)
+    Hc = sp.Symbol("H", positive=True)
+    g = sp.Matrix([
+        [-(1 - Hc**2 * r**2), -Hc * r, 0, 0],
+        [-Hc * r, 1, 0, 0],
+        [0, 0, r**2, 0],
+        [0, 0, 0, r**2 * sp.sin(th) ** 2],
+    ])
+    return dict(
+        name="desitter_pg",
+        coords=[t, r, th, ph],
+        g=g,
+        params=[Hc],
+    )
+
+
+BACKGROUNDS = (
+    _flat,
+    _schwarzschild,
+    _frw_linear,
+    _frw_powerlaw,
+    _desitter,
+    _painleve_gullstrand,
+    _desitter_pg,
+)
 
 
 def multi_indices(d: int, k: int):
@@ -158,6 +225,7 @@ def build_module() -> str:
         "from __future__ import annotations",
         "",
         "import math",
+        "from math import sqrt",
         "",
         "import numpy as np",
         "",
@@ -296,6 +364,7 @@ def build_christoffel_module() -> str:
         "from __future__ import annotations",
         "",
         "import math",
+        "from math import sqrt",
         "",
         "import numpy as np",
         "",
