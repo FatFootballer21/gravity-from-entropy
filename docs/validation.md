@@ -1613,7 +1613,7 @@ to machine/FD precision at all tested finite $\beta$.
    `div2_G1`, `divdiv_G1`, and `dressed_ricci_tensor` even for off-diagonal matter
    fields $\phi(t, x)$.
 
-### J.2 Verified Section G results (`scripts/audit_known_answers.py`, 90/90 PASS)
+### J.2 Verified Section G results (`scripts/audit_known_answers.py`, 90/90 PASS; promoted to `tests/test_audit.py`)
 
 | background | `\|∇·LHS\|` at $\beta = 10^{-2}$ (before) | `\|∇·LHS\|` at $\beta = 10^{-2}$ (after) | `\|∇·LHS\|` at $\beta = 5\times 10^{-2}$ |
 |---|---|---|---|
@@ -1638,7 +1638,7 @@ Two independent physical confirmations immediately emerged:
 
 ### J.3 Additional subtle bugs fixed in the same audit
 
-Pinned by 14 regression tests in `tests/test_audit_fixes.py` (total suite: **384 passed**):
+Pinned by 14 regression tests in `tests/test_audit_fixes.py` (total suite: **385 passed**, including all sections A–G of `tests/test_audit.py`):
 
 | module | defect fixed |
 |---|---|

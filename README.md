@@ -14,7 +14,7 @@ numerically, and validates them against three reference results.
 - Formalism specification: [docs/formalism.md](docs/formalism.md) (all convention open items resolved).
 - Validation & audit record: [docs/validation.md](docs/validation.md) (Gates A–C, finite-$\beta$ checks, and the full known-answer audit).
 - Forward plan: [PLAN.md](PLAN.md).
-- Test suite: **384 passed, 0 xfailed**; known-answer audit: **90/90 passed**.
+- Test suite: **385 passed, 0 xfailed**; known-answer audit: **90/90 passed** (all sections A–G enforced in `tests/test_audit.py`).
 
 ## Scope of v1
 
@@ -78,7 +78,7 @@ scripts/audit_known_answers.py      90 known-answer checks across all layers (A�
 scripts/report_finite_beta.py       finite-beta FRW vacuum and scalar dressing report
 scripts/gen_background_derivs.py    symbolic generator for backgrounds_{derivs,christoffel}.py
 scripts/arxiv_watch.py              (deferred) literature monitor
-tests/                              384 pytest tests
+tests/                              385 pytest tests (incl. full A–G audit)
 ```
 
 ## Tests

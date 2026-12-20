@@ -2,7 +2,7 @@
 
 **Project:** numerical solver for Bianconi's *Gravity from Entropy* (GfE).
 **Home:** `/Users/tudoreftimie/Documents/glitch_project_2.0`
-**Last updated:** gates A, B and C all **PASS**; full Eq. (66)–(68) contracted Bianchi identity `∇·LHS = 0` **PASSES** (90/90 audit checks); suite = **384 passed, 0 xfailed**.
+**Last updated:** gates A, B and C all **PASS**; full Eq. (66)–(68) contracted Bianchi identity `∇·LHS = 0` **PASSES** (90/90 audit checks, all sections A–G in `tests/test_audit.py`); suite = **385 passed, 0 xfailed**.
 
 This file is the forward-looking counterpart to `docs/formalism.md` (the
 specification, with equations and sources) and `docs/validation.md` (results and
@@ -466,8 +466,9 @@ Not blockers, but they should not be lost.
 Phases 1 and 2 (exact derivatives, conventions, Gates A/B/C, and the Bianchi audit)
 are complete. What remains:
 
-1. **Promote Section G** (`∇·LHS = 0`) into `tests/test_audit.py` and add an on-shell
-   matter conservation test `∇^μ LHS_μν = κ ∇^μ T_μν`.
+1. **On-shell matter conservation test** — Section G (`∇·LHS = 0`) is now
+   promoted into `tests/test_audit.py`; next add a curved-space on-shell
+   conservation test verifying `∇^μ LHS_μν = κ ∇^μ T_μν` with matter.
 2. **Finish Phase 3 Rung 3** — general-FRW Christoffel jets, `(ij)` equation, on-shell
    `Ḣ(H, φ, φ̇)` solve, and `w_eff` / `w_Λ`.
 3. **Phase 3.1 (`gfe/simulate.py`)** — first dynamical FRW scalar-field simulation
