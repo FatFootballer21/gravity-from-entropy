@@ -8,3 +8,5 @@ dist/
 out/
 figs/*.png
 !figs/.gitkeep
+data/cosmo/*
+!data/cosmo/manifest.json

@@ -1,0 +1,82 @@
+{
+  "cc/data/HzTable_MM_BC03.dat": {
+    "bytes": 791,
+    "sha256": "32ce92caf251cb60a7a837c71f1856bea2b44fa5c1041f85410d11cb8164da98",
+    "url": "https://gitlab.com/mmoresco/CCcovariance/-/raw/master/data/HzTable_MM_BC03.dat"
+  },
+  "cc/data/HzTable_MM_M11.dat": {
+    "bytes": 646,
+    "sha256": "01171e09a416c7aed0e2cbd4a978981ffc0dffa28665ea2c6ee66b2e4fee44ba",
+    "url": "https://gitlab.com/mmoresco/CCcovariance/-/raw/master/data/HzTable_MM_M11.dat"
+  },
+  "cc/data/data_MM20.dat": {
+    "bytes": 799,
+    "sha256": "577ac2f346e346fe7cf94daa7b7000c05d04ebc8a029cda31e0d8643b956a485",
+    "url": "https://gitlab.com/mmoresco/CCcovariance/-/raw/master/data/data_MM20.dat"
+  },
+  "desi_dr1/desi_2024_gaussian_bao_ALL_GCcomb_cov.txt": {
+    "bytes": 2170,
+    "sha256": "bbafa9074b51cf1a45e0d10e4f37db8c0e80a5d1d1788857abb7fc49fb21abcc",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/bao_data/master/desi_2024_gaussian_bao_ALL_GCcomb_cov.txt"
+  },
+  "desi_dr1/desi_2024_gaussian_bao_ALL_GCcomb_mean.txt": {
+    "bytes": 376,
+    "sha256": "dd2873a0b88459a491af3c0c0307ba059f62df9211d5b976760f310565a1be68",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/bao_data/master/desi_2024_gaussian_bao_ALL_GCcomb_mean.txt"
+  },
+  "desi_dr2/desi_gaussian_bao_ALL_GCcomb_cov.txt": {
+    "bytes": 2547,
+    "sha256": "252a143274c8a07c78694c119617d36594f6d7965d00319ca611c6ffb886e509",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/bao_data/master/desi_bao_dr2/desi_gaussian_bao_ALL_GCcomb_cov.txt"
+  },
+  "desi_dr2/desi_gaussian_bao_ALL_GCcomb_mean.txt": {
+    "bytes": 472,
+    "sha256": "9ac154ab583ce759c0f7eef3c978c7c70a6ead2d18774caceadf1a350a640585",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/bao_data/master/desi_bao_dr2/desi_gaussian_bao_ALL_GCcomb_mean.txt"
+  },
+  "sn/DESY5/DES-SN5YR_HD.csv": {
+    "bytes": 91860,
+    "sha256": "95ab1e9f5460a056de37d2b4e28df73ce0c7fd471baba9fb37f1667f41b7901c",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/DESY5/DES-SN5YR_HD.csv"
+  },
+  "sn/DESY5/config.dataset": {
+    "bytes": 87,
+    "sha256": "1b022e39fdf948e649f24bfd862c00c954ebe97a3ab2ac25b450b44ac60f580e",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/DESY5/config.dataset"
+  },
+  "sn/DESY5/covsys_000.txt": {
+    "bytes": 53523861,
+    "sha256": "a9e8deeb219375dcb507eaff261eede8314175729be41dae18235a817f68a474",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/DESY5/covsys_000.txt"
+  },
+  "sn/PantheonPlus/Pantheon+SH0ES.dat": {
+    "bytes": 579283,
+    "sha256": "1cb0fc379ef066afdc2ffd1857681cc478024570d8a3eba284fb645775198cf8",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/PantheonPlus/Pantheon%2BSH0ES.dat"
+  },
+  "sn/PantheonPlus/Pantheon+SH0ES_STAT+SYS.cov": {
+    "bytes": 33284960,
+    "sha256": "abf806d966485e64afdb359c87bffc0ecc00d05eff0a31ced66f247385df0fdc",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/PantheonPlus/Pantheon%2BSH0ES_STAT%2BSYS.cov"
+  },
+  "sn/PantheonPlus/config.dataset": {
+    "bytes": 157,
+    "sha256": "80e7104bec01b27ab1d1ad0adcc66effc3df28138c5e5da992d775b5171b93cb",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/PantheonPlus/config.dataset"
+  },
+  "sn/Union3/full_long.dataset": {
+    "bytes": 334,
+    "sha256": "f114d65692615d6bc89274c9d4e755d2a522f1545c439950966cec0d71f7cc1d",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/Union3/full_long.dataset"
+  },
+  "sn/Union3/lcparam_full.txt": {
+    "bytes": 1556,
+    "sha256": "a840fe71c606bda11b869dbfcacc21c0199a5dc393f3790d10a7b58de97deae7",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/Union3/lcparam_full.txt"
+  },
+  "sn/Union3/mag_covmat.txt": {
+    "bytes": 9199,
+    "sha256": "64c79abd24bf5154bc1e38ad0c031e31dd6247cdcc5ca930829698169809a146",
+    "url": "https://raw.githubusercontent.com/CobayaSampler/sn_data/master/Union3/mag_covmat.txt"
+  }
+}

@@ -513,47 +513,52 @@ test and prevent circular interpretation:
 
 ---
 
-### 4.1 Observational data, distance engine & baseline likelihoods
+### 4.1 Observational data, distance engine & baseline likelihoods — **DONE**
 
-**Modules:**
+**Implemented modules:**
 - `gfe/cosmo/__init__.py`
-- `gfe/cosmo/distances.py`: flat-FRW background observables from any callable
-  $H(z)$ — comoving distance $D_M(z)$, Hubble distance $D_H(z) = c/H(z)$,
-  angle-averaged BAO distance $D_V(z) = [z D_M(z)^2 D_H(z)]^{1/3}$, luminosity
-  distance $D_L(z) = (1+z) D_M(z)$, distance modulus $\mu(z)$, sound horizon at
-  drag epoch $r_d$ (Eisenstein–Hu / exact baryon-photon integral), and CMB
-  shift/acoustic parameters $(R(z_*), \ell_A(z_*))$.
+- `gfe/cosmo/distances.py`: exact vectorized composite Gauss–Legendre flat-FRW
+  distances ($D_M, D_H, D_V, D_A, D_L, \mu$), exact Fermi–Dirac massive-neutrino
+  evolution ($\sum m_\nu = 0.06\,\text{eV}$, $N_{\text{eff}} = 3.044$), exact
+  baryon-photon sound horizon $r_s(z)$ with Aizpuru et al. (2021,
+  `arXiv:2106.00428`) $z_d$ and RECFAST-calibrated $z_*$ (matching Planck 2018
+  $r_d = 147.09\,\text{Mpc}$, $r_s(z_*) = 144.43\,\text{Mpc}$,
+  $100\theta_* = 1.0411$), and CMB compressed distance priors.
 - `gfe/cosmo/datasets.py` + `scripts/fetch_cosmo_data.py` + `data/cosmo/`:
-  reproducible loaders with SHA-256 verification and full published covariance
-  matrices:
-  1. **DESI DR2 BAO** (arXiv:2503.14738, Table IV — 13 measurements across 7
-     tracers $0.10 \lesssim z_{\text{eff}} \le 2.33$ + full $13\times 13$
-     covariance matrix; plus DESI DR1 cross-check).
+  reproducible loaders with SHA-256 verification (`data/cosmo/manifest.json`,
+  16 files) and pre-factorized Cholesky covariance matrices:
+  1. **DESI DR2 BAO** (`arXiv:2503.14738`, Table IV — 13 measurements + $13\times 13$
+     covariance) and **DESI DR1 BAO** (`arXiv:2404.03002`, 12 measurements + cov).
   2. **Type Ia Supernovae** — **Union3** (Rubin et al. 2023, 22 binned nodes +
-     $22\times 22$ covariance), **Pantheon+** (Brout et al. 2022, $z > 0.01$ +
-     stat+sys covariance), and **DES-Y5** (DES Collaboration 2024 + covariance),
-     all with exact analytic nuisance marginalization over absolute magnitude
-     $M_B$ (or $M_B + 5\log_{10}(c/H_0)$).
-  3. **Planck 2018 CMB compressed distance priors** (Chen, Huang & Wang 2019,
-     arXiv:1808.05724, Table 1: $R$, $\ell_A$, $\omega_b = \Omega_b h^2$ and
-     exact $3\times 3$ covariance).
-  4. **Cosmic Chronometers $H(z)$** (Moresco et al., 31–33 measurements across
-     $0.07 \le z \le 1.965$ + Moresco 2020 full systematic covariance).
-- `gfe/cosmo/likelihoods.py`: modular $\chi^2$ / $\log\mathcal{L}$ evaluators
-  for each probe and arbitrary joint combinations (`DESI`, `DESI+CMB`,
-  `DESI+CMB+SNe`, `DESI+CMB+SNe+CC`), plus $\Lambda$CDM and CPL $w_0 w_a$CDM
-  baselines.
-- `tests/test_cosmo_likelihoods.py`.
+     $22\times 22$ cov), **Pantheon+** (Brout et al. 2022, 1590 Hubble-flow SNe
+     at `zHD > 0.01` + stat+sys cov), and **DES-Y5** (DES Collaboration 2024,
+     1829 SNe + `covsys_000 + diag(MUERR_FINAL^2)`), all with shift-stabilized
+     exact analytic $M_B$ marginalization.
+  3. **Planck 2018 CMB compressed distance priors** — official DESI DR2 Eq. (35)
+     CamSpec $(\theta_*, \omega_b, \omega_{bc})$ prior (default) plus Chen,
+     Huang & Wang (2019, `arXiv:1808.05724`, Table I) flat $w$CDM and $\Lambda$CDM
+     $(R, \ell_A, \omega_b)$ priors.
+  4. **Cosmic Chronometers $H(z)$** — Moresco et al. (2012/2015/2016) 15 BC03
+     measurements + Moresco et al. (2020, `arXiv:2003.07362`) full systematic
+     covariance (`IMF`, `stlib`, `mod_ooo`/`mod`).
+- `gfe/cosmo/likelihoods.py`: Cholesky $\chi^2$/$\log\mathcal{L}$ evaluators,
+  `JointLikelihood`, and multi-start `fit_lcdm` / `fit_cpl` baseline fitters
+  with Hessian uncertainties and AIC/BIC.
+- `tests/test_cosmo_likelihoods.py` (14 tests, all pass, zero warnings).
 
-**Pass conditions (must pass BEFORE evaluating any GfE model):**
-1. Distance engine reproduces analytic flat-matter ($D_M = \frac{2c}{H_0}(1 - (1+z)^{-1/2})$)
-   and de Sitter ($D_M = \frac{c}{H_0} z$) closed forms to `< 1e-11`.
-2. Analytic $M_B$ marginalization agrees with explicit numerical profiling over
-   $M_B$ to `< 1e-10`.
-3. Baseline $\Lambda$CDM and CPL $w_0 w_a$CDM fits on DESI DR2 (+ CMB + SNe)
-   reproduce published DESI DR2 Table V/VI best-fit $(\Omega_m, H_0 r_d, w_0, w_a)$
-   and $\Delta\chi^2$ (within expected compressed-CMB tolerance), proving the
-   likelihood pipeline itself has no sign, unit, or covariance bugs.
+**Verified pass conditions:**
+1. Closed-form Einstein–de Sitter, de Sitter, and pure-radiation distances match
+   to `< 1e-12` relative error.
+2. Analytic $M_B$ marginalization matches explicit 1D numerical profiling on
+   Union3, Pantheon+, and DES-Y5 to `< 1e-10` (exact fixed-$M_B$ check `< 1e-11`,
+   shift invariance `< 1e-10`).
+3. Baseline fits reproduce published DESI DR2 (`arXiv:2503.14738`) Table V/VI:
+   - `DESI DR2` $\Lambda$CDM: $\Omega_m = 0.2975 \pm 0.0086$, $r_d h = 101.54 \pm 0.74\,\text{Mpc}$ (pub: $0.2975 \pm 0.0086$, $101.54 \pm 0.73$).
+   - `DESI DR2 + CMB` $\Lambda$CDM: $\Omega_m = 0.3006 \pm 0.0038$, $H_0 = 68.35 \pm 0.30$ (pub full Planck+ACT: $0.3027 \pm 0.0036$, $68.17 \pm 0.28$).
+   - `DESI DR2 + CMB` CPL: $\Omega_m = 0.351$, $H_0 = 63.70$, $w_0 = -0.444$, $w_a = -1.650$, $\Delta\chi^2 = 8.08$ (pub: $0.353 \pm 0.021$, $63.6^{+1.6}_{-2.1}$, $-0.42 \pm 0.21$, $-1.75 \pm 0.58$).
+   - `DESI DR2 + CMB + Pantheon+` CPL: $\Omega_m = 0.3109 \pm 0.0057$, $w_0 = -0.853 \pm 0.056$, $w_a = -0.524 \pm 0.219$, $\Delta\chi^2 = 7.60$.
+   - `DESI DR2 + CMB + Union3` CPL: $\Omega_m = 0.3266 \pm 0.0088$, $w_0 = -0.685 \pm 0.091$, $w_a = -0.995 \pm 0.312$, $\Delta\chi^2 = 13.83$.
+   - `DESI DR2 + CMB + DES-Y5` CPL: $\Omega_m = 0.3187 \pm 0.0057$, $w_0 = -0.766 \pm 0.059$, $w_a = -0.780 \pm 0.238$, $\Delta\chi^2 = 18.01$.
 
 ---
 
@@ -663,24 +668,18 @@ Not blockers, but they should not be lost.
 
 ## Remaining sequence
 
-Phases 1, 2, 3.0, 3.1, and all hygiene & hardening items (exact derivatives
-including non-diagonal PG metrics, conventions, Gates A/B/C incl. finite-`β`
-`einstein_residual` in Gate A, the Bianchi/Noether audits, general Dirac–Kähler
-[P1] Eq. (45)–(46) verification, FRW Rungs 1–3, and the dynamical FRW scalar
-simulator) are complete. What remains:
+Phases 1, 2, 3.0, 3.1, all hygiene & hardening items, and Phase 4.1 (verified
+observational datasets, distance engine, and DESI DR2 Table V/VI baseline
+likelihoods) are complete. What remains:
 
-1. **Phase 4.1 (`gfe/cosmo/{distances,datasets,likelihoods}.py`)** — observational
-   datasets (DESI DR2 BAO, Pantheon+/DES-Y5/Union3 SNe Ia, Planck 2018 CMB
-   distance priors, Cosmic Chronometers $H(z)$) + distance engine + baseline
-   $\Lambda$CDM and CPL $w_0 w_a$CDM likelihood verification.
-2. **Phase 4.2 (`gfe/cosmo/models.py`)** — cosmological background solvers for
+1. **Phase 4.2 (`gfe/cosmo/models.py`)** — cosmological background solvers for
    all three GfE model variants (M1 pure GfE + matter, M2 $\Lambda$GfE,
    M3 GfE + dynamical scalar dark energy) with exact GR limits, $O(\tilde\beta^2)$
    constraint monitoring, and high-$z$ admissibility bounds.
-3. **Phase 4.3 (`gfe/cosmo/fit.py`, `scripts/run_desi_experiment.py`)** —
+2. **Phase 4.3 (`gfe/cosmo/fit.py`, `scripts/run_desi_experiment.py`)** —
    joint parameter estimation, model comparison ($\Delta\chi^2$, AIC/BIC),
    95% CL bounds on $\tilde\beta = \beta H_0^2$, reconstructed $w_{\text{eff}}(z)$
    / $w_\Lambda(z)$, and full experimental report (`docs/desi_experiment.md` +
    `docs/validation.md` §N).
-4. **Optional deferred physics target** — static spherically symmetric relaxation
+3. **Optional deferred physics target** — static spherically symmetric relaxation
    around Schwarzschild to probe the $O(\beta^2)$ ($r^{-4}$ / $C^3$) corrections.
