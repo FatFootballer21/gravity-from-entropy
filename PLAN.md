@@ -10,9 +10,11 @@ discrepancies already found). It records **what is not done yet, in the order it
 should be done, with the check that would prove each step finished.**
 
 Scope reminder: v1 is Python, laptop-scale, user only, no publication deadline.
-Three gates define "done": **A** GR limit, **B** Schwarzschild area law,
-**C** Friedmann recovery. Ghost/tachyonic analysis and literature monitoring are
-explicitly deferred.
+Three gates defined v1 "done": **A** GR limit, **B** Schwarzschild area law,
+**C** Friedmann recovery (all passed). Phase 4 extends the solver to
+observational cosmology, confronting GfE dark-energy predictions against DESI
+BAO, Type Ia Supernovae, Planck CMB distance priors, and Cosmic Chronometers.
+Ghost/tachyonic analysis and literature monitoring remain deferred.
 
 ---
 
@@ -34,6 +36,7 @@ Implemented and tested:
 | `gfe/backgrounds/*` | flat, Schwarzschild, FRW helpers | done |
 | `gfe/validate/*` | Gate A (`gr_limit`), Gate B (`area_law`), Gate C (`friedmann`) | **done — all three gates pass** |
 | `gfe/simulate.py` | Phase 3.1 dynamical order-reduced flat-FRW scalar-field simulator (`RK4`/`RK45`) | **done (Phase 3.1)** |
+| `gfe/cosmo/*` | Phase 4 observational cosmology: distances, DESI/SNe/CMB/CC datasets & likelihoods, M1–M3 GfE models, fitting | **planned (Phase 4)** |
 
 Resolved blockers (previously blocking everything):
 
@@ -458,8 +461,185 @@ non-vacuous sensitivity checks on `ω`, `dω`, `ζ`, `dζ`, the `dφ·δζ` cros
 - Literature monitoring — `scripts/arxiv_watch.py` works but needs
   `SSL_CERT_FILE=$(python3 -c "import certifi;print(certifi.where())")` on this
   machine. Never disable verification.
-- Λ-Gravity (arXiv:2610.34496) — Weyl stationarity modulo volume constraint →
-  trace-free Einstein equations. Out of v1 scope.
+- Linear cosmological perturbations ($f\sigma_8$, full CMB $C_\ell$): deferred
+  because Pereira [B4] (arXiv:2609.03082) established a tensor hyperbolicity
+  obstruction on FLRW off $\dot H = K/a^2$. Phase 4 therefore restricts strictly
+  to **background geometric probes** (BAO, SNe Ia, CMB distance priors, Cosmic
+  Chronometers), which depend only on $H(z)$ and are immune to perturbation
+  ambiguities.
+- *(Previously deferred, now promoted into Phase 4.2)* Λ-Gravity from Entropy
+  ([A6], arXiv:2610.34496) — constant Weyl-stationarity $\Lambda$ plus dynamical
+  entropic $\Lambda_G(z)$ corrections, tested as Model M2 below.
+
+---
+
+## Phase 4 — Observational cosmology & dark energy verification (DESI + SNe + CMB + CC)
+
+**Goal:** confront GfE's dynamical dark-energy and modified-expansion predictions
+against real late-time and geometric cosmological observations — specifically
+**DESI DR2 BAO**, **Type Ia Supernovae** (Pantheon+ / DES-Y5 / Union3),
+**Planck 2018 CMB compressed distance priors**, and **Cosmic Chronometers $H(z)$** —
+benchmarked directly against flat $\Lambda$CDM and CPL $w_0 w_a$CDM.
+
+### Physical framing & honest expectations (recorded before running)
+
+Three structural facts already proven by Phases 1–3 govern what the data can
+test and prevent circular interpretation:
+
+1. **Planck-scale vs phenomenological coupling $\tilde\beta \equiv \beta H_0^2$.**
+   At the microscopic Planck matching $\beta = \ell_P^2 / (48\pi)$, today's
+   dimensionless curvature is $\beta H_0^2 \sim 10^{-123}$, making all GfE
+   corrections unobservable in late-time cosmology. Phase 4 therefore treats
+   $\tilde\beta \equiv \beta H_0^2 \ge 0$ as a **free phenomenological IR
+   coupling** to measure what values of $\tilde\beta$ are allowed, preferred, or
+   excluded by DESI + SNe + CMB + CC (and converts the bound to an energy scale
+   $M_\beta = \beta^{-1/2}$).
+2. **High-redshift admissibility ceiling ($1 - u_k(z) > 0$).**
+   The GQRE logarithm requires every eigenvalue of $\Theta_{(n)}$ to remain
+   strictly positive (`1 - u_k(z) > 0`). Since curvature grows as
+   $H(z)^2 \propto (1+z)^3$ in matter domination (and $(1+z)^4$ in radiation),
+   requiring admissibility up to $z_{\text{Ly}\alpha} = 2.33$ already bounds
+   $\tilde\beta \lesssim O(10^{-3})$, and requiring admissibility through
+   recombination $z_* \approx 1090$ bounds $\tilde\beta$ dramatically tighter.
+   Phase 4 explicitly reports **both** late-time-only ($z \le 2.33$) and
+   full-history ($z \le z_*$) constraints.
+3. **Why three progressive GfE model variants are tested.**
+   Phase 3 Rung 2 proved flat-FRW pure-curvature vacuum has no self-accelerating
+   solution ($C \le 0$). Testing all three variants separates (a) whether pure
+   GfE with matter can mimic dark energy at all, (b) whether $\Lambda$GfE
+   entropic corrections improve or worsen the fit to DESI's evolving-DE hint,
+   and (c) whether GfE modifies scalar-field quintessence trajectories in a
+   DESI-testable direction.
+
+---
+
+### 4.1 Observational data, distance engine & baseline likelihoods
+
+**Modules:**
+- `gfe/cosmo/__init__.py`
+- `gfe/cosmo/distances.py`: flat-FRW background observables from any callable
+  $H(z)$ — comoving distance $D_M(z)$, Hubble distance $D_H(z) = c/H(z)$,
+  angle-averaged BAO distance $D_V(z) = [z D_M(z)^2 D_H(z)]^{1/3}$, luminosity
+  distance $D_L(z) = (1+z) D_M(z)$, distance modulus $\mu(z)$, sound horizon at
+  drag epoch $r_d$ (Eisenstein–Hu / exact baryon-photon integral), and CMB
+  shift/acoustic parameters $(R(z_*), \ell_A(z_*))$.
+- `gfe/cosmo/datasets.py` + `scripts/fetch_cosmo_data.py` + `data/cosmo/`:
+  reproducible loaders with SHA-256 verification and full published covariance
+  matrices:
+  1. **DESI DR2 BAO** (arXiv:2503.14738, Table IV — 13 measurements across 7
+     tracers $0.10 \lesssim z_{\text{eff}} \le 2.33$ + full $13\times 13$
+     covariance matrix; plus DESI DR1 cross-check).
+  2. **Type Ia Supernovae** — **Union3** (Rubin et al. 2023, 22 binned nodes +
+     $22\times 22$ covariance), **Pantheon+** (Brout et al. 2022, $z > 0.01$ +
+     stat+sys covariance), and **DES-Y5** (DES Collaboration 2024 + covariance),
+     all with exact analytic nuisance marginalization over absolute magnitude
+     $M_B$ (or $M_B + 5\log_{10}(c/H_0)$).
+  3. **Planck 2018 CMB compressed distance priors** (Chen, Huang & Wang 2019,
+     arXiv:1808.05724, Table 1: $R$, $\ell_A$, $\omega_b = \Omega_b h^2$ and
+     exact $3\times 3$ covariance).
+  4. **Cosmic Chronometers $H(z)$** (Moresco et al., 31–33 measurements across
+     $0.07 \le z \le 1.965$ + Moresco 2020 full systematic covariance).
+- `gfe/cosmo/likelihoods.py`: modular $\chi^2$ / $\log\mathcal{L}$ evaluators
+  for each probe and arbitrary joint combinations (`DESI`, `DESI+CMB`,
+  `DESI+CMB+SNe`, `DESI+CMB+SNe+CC`), plus $\Lambda$CDM and CPL $w_0 w_a$CDM
+  baselines.
+- `tests/test_cosmo_likelihoods.py`.
+
+**Pass conditions (must pass BEFORE evaluating any GfE model):**
+1. Distance engine reproduces analytic flat-matter ($D_M = \frac{2c}{H_0}(1 - (1+z)^{-1/2})$)
+   and de Sitter ($D_M = \frac{c}{H_0} z$) closed forms to `< 1e-11`.
+2. Analytic $M_B$ marginalization agrees with explicit numerical profiling over
+   $M_B$ to `< 1e-10`.
+3. Baseline $\Lambda$CDM and CPL $w_0 w_a$CDM fits on DESI DR2 (+ CMB + SNe)
+   reproduce published DESI DR2 Table V/VI best-fit $(\Omega_m, H_0 r_d, w_0, w_a)$
+   and $\Delta\chi^2$ (within expected compressed-CMB tolerance), proving the
+   likelihood pipeline itself has no sign, unit, or covariance bugs.
+
+---
+
+### 4.2 Cosmological GfE model ladder (M1, M2, M3)
+
+**Modules:**
+- `gfe/cosmo/models.py`: unified interface returning $H(z)$, $H'(z)$,
+  $w_{\text{eff}}(z)$, $w_{\text{DE}}(z)$, $w_\Lambda(z)$, $\Lambda_G(z)$,
+  admissibility margin $\min_k(1 - u_k(z))$, and `(00)` constraint diagnostic
+  $E_{00}(z)$ for five models:
+  - **Baseline B0 — Flat $\Lambda$CDM** ($\Omega_m, H_0, \omega_b$ or $r_d$).
+  - **Baseline B1 — Flat CPL $w_0 w_a$CDM** ($\Omega_m, H_0, \omega_b, w_0, w_a$).
+  - **Model M1 — Pure GfE + matter & radiation ($\Lambda = 0$):**
+    extends the Phase 3 FRW machinery to include pressureless matter
+    $\rho_m(z) = \rho_{m0}(1+z)^3$ and radiation $\rho_r(z) = \rho_{r0}(1+z)^4$
+    with $\tilde\beta = \beta H_0^2$ as the sole modification to GR. Solves the
+    order-reduced modified Friedmann equation for $H(z)$ (checking both the
+    [A5] mean-field / value-level modified Friedmann equation and the full
+    Eq. (66)–(68) `(00)+(ij)` order-reduced system), explicitly mapping the
+    domain boundary $1 - u_k(z) = 0$.
+  - **Model M2 — $\Lambda$GfE ([A6], constant $\Lambda$ + dynamical GfE corrections):**
+    adds the constant Weyl-stationarity cosmological constant $\Lambda$ to
+    Model M1, so $\Omega_\Lambda$ is fixed by spatial flatness ($E_{00}(z=0)=0$)
+    and $\tilde\beta = \beta H_0^2 \ge 0$ is a single extra physical parameter
+    controlling the zero-free-shape entropic dark-energy correction
+    ($\Lambda_G(z)$ + $R_G \ne 3R$ + $D_{\mu\nu}$). Smoothly recovers flat
+    $\Lambda$CDM as $\tilde\beta \to 0$.
+  - **Model M3 — GfE + dynamical scalar dark energy (extending Phase 3.1):**
+    extends `gfe/simulate.py` to evolve a canonical real scalar $\phi(t)$
+    (supporting both quadratic $V(\phi) = \frac{1}{2}m^2\phi^2$ and thawing
+    exponential $V(\phi) = V_0 e^{-\lambda\phi}$) together with background
+    dust + radiation $\rho_m(a) + \rho_r(a)$ from high redshift to $z = 0$
+    (or backward from $z = 0$ on-shell initial data), tracking $H(z)$,
+    $w_{\text{eff}}(z)$, $w_\Lambda(z)$, $\Lambda_G(z)$, and $E_{00}(z)$, and
+    comparing $\tilde\beta > 0$ directly against $\tilde\beta = 0$ GR quintessence.
+- `tests/test_cosmo_models.py`.
+
+**Pass conditions:**
+1. As $\tilde\beta \to 0$: M1 reduces to Einstein–de Sitter (with radiation),
+   M2 reduces to exact flat $\Lambda$CDM (`max |H_M2/H_LCDM - 1| < 1e-8`), and
+   M3 reduces to exact GR quintessence + dust/radiation (`< 1e-8`).
+2. Full Eq. (66)–(68) consistency: on M2 and M3, the order-reduced trajectory
+   maintains free-evolution $|E_{00}(z)| = O(\tilde\beta^2)$ across the entire
+   evaluated redshift range (verified by decade scaling $\tilde\beta = 10^{-3} \to 10^{-4}$).
+3. Admissibility guard: any parameter point violating $1 - u_k(z) > 0$ on the
+   required redshift interval returns a clean domain-rejection sentinel
+   ($\log\mathcal{L} = -\infty$) rather than NaN or silent clipping.
+
+---
+
+### 4.3 Statistical inference, model comparison & experimental report
+
+**Modules & scripts:**
+- `gfe/cosmo/fit.py`: maximum-likelihood optimization (multi-start Nelder–Mead /
+  L-BFGS-B + profile likelihood scan in $\tilde\beta$), Fisher / Hessian errors
+  plus lightweight affine-invariant MCMC posterior sampling (pure numpy or
+  `emcee` if installed), and information criteria ($\chi^2_{\min}$,
+  $\Delta\chi^2$, $\Delta\text{AIC}$, $\Delta\text{BIC}$, 68% / 95% CL bounds
+  on $\tilde\beta = \beta H_0^2$ and implied scale $M_\beta = \beta^{-1/2}$).
+- `scripts/run_desi_experiment.py`: reproducible CLI driver running the full
+  model matrix (`B0`, `B1`, `M1`, `M2`, `M3`) across dataset combinations:
+  1. `DESI DR2` alone,
+  2. `DESI DR2 + CC`,
+  3. `DESI DR2 + CMB`,
+  4. `DESI DR2 + CMB + Pantheon+` (plus `DES-Y5` and `Union3` cross-checks),
+  5. `DESI DR2 + CMB + SNe + CC`.
+- `tests/test_cosmo_fit.py` (including synthetic-data recovery tests verifying
+  the fitter recovers injected $\Lambda$CDM and injected $\tilde\beta > 0$
+  signals with unbiased posteriors).
+- Report written to `docs/validation.md` (§N) and a standalone summary in
+  `docs/desi_experiment.md` (tables of $\chi^2$, $\Delta\text{AIC}/\Delta\text{BIC}$,
+  95% CL bounds on $\tilde\beta$, reconstructed $w_{\text{eff}}(z)$ & $w_\Lambda(z)$
+  vs DESI CPL, and an honest verdict on whether GfE explains, matches, or is
+  constrained by DESI + dark-energy observations).
+
+**Pass conditions:**
+1. Synthetic injection-recovery test recovers injected $\Lambda$CDM
+   ($\tilde\beta = 0$) and injected $\Lambda$GfE ($\tilde\beta > 0$) parameters
+   within $1\sigma$.
+2. Full dataset matrix runs reproducibly end-to-end with verified data
+   checksums, clean domain-boundary handling, and explicit comparison of
+   late-time-only ($z \le 2.33$) vs CMB-anchored ($z \le z_*$) constraints on
+   $\tilde\beta$.
+3. Every negative/null result (e.g., if pure GfE M1 fails to accelerate or if
+   DESI+CMB tightens $\tilde\beta \ll 1$ and disfavors GfE over CPL) is reported
+   verbatim as a scientific constraint, never massaged.
 
 ---
 
@@ -489,6 +669,18 @@ including non-diagonal PG metrics, conventions, Gates A/B/C incl. finite-`β`
 [P1] Eq. (45)–(46) verification, FRW Rungs 1–3, and the dynamical FRW scalar
 simulator) are complete. What remains:
 
-1. **Optional next physics target** — static spherically symmetric relaxation
-   around Schwarzschild to probe the `O(β²)` (`r⁻⁴` / `C³`) corrections (or
-   updated user roadmap).
+1. **Phase 4.1 (`gfe/cosmo/{distances,datasets,likelihoods}.py`)** — observational
+   datasets (DESI DR2 BAO, Pantheon+/DES-Y5/Union3 SNe Ia, Planck 2018 CMB
+   distance priors, Cosmic Chronometers $H(z)$) + distance engine + baseline
+   $\Lambda$CDM and CPL $w_0 w_a$CDM likelihood verification.
+2. **Phase 4.2 (`gfe/cosmo/models.py`)** — cosmological background solvers for
+   all three GfE model variants (M1 pure GfE + matter, M2 $\Lambda$GfE,
+   M3 GfE + dynamical scalar dark energy) with exact GR limits, $O(\tilde\beta^2)$
+   constraint monitoring, and high-$z$ admissibility bounds.
+3. **Phase 4.3 (`gfe/cosmo/fit.py`, `scripts/run_desi_experiment.py`)** —
+   joint parameter estimation, model comparison ($\Delta\chi^2$, AIC/BIC),
+   95% CL bounds on $\tilde\beta = \beta H_0^2$, reconstructed $w_{\text{eff}}(z)$
+   / $w_\Lambda(z)$, and full experimental report (`docs/desi_experiment.md` +
+   `docs/validation.md` §N).
+4. **Optional deferred physics target** — static spherically symmetric relaxation
+   around Schwarzschild to probe the $O(\beta^2)$ ($r^{-4}$ / $C^3$) corrections.
