@@ -223,12 +223,20 @@ Evaluating $\Lambda$GfE (`M2`) at the late-time `DESI DR2 + Pantheon+` 95% CL up
 
 ---
 
-## 7. Reproducibility
+## 7. Figures & Reproducibility
 
-To reproduce every number in this report from scratch:
+Generated figures (saved in `figs/` by `scripts/plot_desi_experiment.py`):
+
+- `figs/fig1_desi_bao_residuals.png` — DESI DR2 BAO distance residuals ($D_M/r_d$, $D_V/r_d$, $D_H/r_d$) vs. $\Lambda$CDM, CPL, and $\Lambda$GfE (`M2`).
+- `figs/fig2_eos_w_de_vs_desi.png` — Effective dark-energy equation of state $w_{\text{DE}}(z)$ and expansion-rate shift $\Delta H(z)/H_{\Lambda\text{CDM}}$ contrasting DESI CPL, GR thawing scalar (`M3_GR`), and $\Lambda$GfE (`M2`) + analytic $O(\tilde\beta)$ curve.
+- `figs/fig3_profile_likelihood_and_admissibility.png` — Late-time 1D profile-likelihood bounds $\Delta\chi^2(\tilde\beta)$ alongside the cosmic admissibility ceiling $\tilde\beta_{\max}(z_{\text{adm}})$ from DESI ($z=2.33$) through CMB ($z_*=1090$, $z=10^4$) to BBN ($z\sim 10^9$).
+- `figs/fig4_model_comparison_aic_bic.png` — $\Delta\text{AIC}$ and $\Delta\chi^2$ relative to $\Lambda$CDM across all late-time ($z \le 2.5$) and CMB-anchored ($z \le 10{,}000$) probe combinations.
+
+To reproduce every number and figure in this report from scratch:
 
 ```bash
 python3 scripts/fetch_cosmo_data.py --verify
 python3 -m pytest tests/test_cosmo_likelihoods.py tests/test_cosmo_models.py tests/test_cosmo_fit.py -v
 python3 scripts/run_desi_experiment.py
+python3 scripts/plot_desi_experiment.py
 ```
