@@ -610,42 +610,38 @@ test and prevent circular interpretation:
 
 ---
 
-### 4.3 Statistical inference, model comparison & experimental report
+### 4.3 Statistical inference, model comparison & experimental report — **DONE**
 
-**Modules & scripts:**
-- `gfe/cosmo/fit.py`: maximum-likelihood optimization (multi-start Nelder–Mead /
-  L-BFGS-B + profile likelihood scan in $\tilde\beta$), Fisher / Hessian errors
-  plus lightweight affine-invariant MCMC posterior sampling (pure numpy or
-  `emcee` if installed), and information criteria ($\chi^2_{\min}$,
-  $\Delta\chi^2$, $\Delta\text{AIC}$, $\Delta\text{BIC}$, 68% / 95% CL bounds
-  on $\tilde\beta = \beta H_0^2$ and implied scale $M_\beta = \beta^{-1/2}$).
-- `scripts/run_desi_experiment.py`: reproducible CLI driver running the full
-  model matrix (`B0`, `B1`, `M1`, `M2`, `M3`) across dataset combinations:
-  1. `DESI DR2` alone,
-  2. `DESI DR2 + CC`,
-  3. `DESI DR2 + CMB`,
-  4. `DESI DR2 + CMB + Pantheon+` (plus `DES-Y5` and `Union3` cross-checks),
-  5. `DESI DR2 + CMB + SNe + CC`.
-- `tests/test_cosmo_fit.py` (including synthetic-data recovery tests verifying
-  the fitter recovers injected $\Lambda$CDM and injected $\tilde\beta > 0$
-  signals with unbiased posteriors).
-- Report written to `docs/validation.md` (§N) and a standalone summary in
-  `docs/desi_experiment.md` (tables of $\chi^2$, $\Delta\text{AIC}/\Delta\text{BIC}$,
-  95% CL bounds on $\tilde\beta$, reconstructed $w_{\text{eff}}(z)$ & $w_\Lambda(z)$
-  vs DESI CPL, and an honest verdict on whether GfE explains, matches, or is
-  constrained by DESI + dark-energy observations).
+**Implemented modules & reports:**
+- `gfe/cosmo/fit.py`: multi-start boundary-aware MAP fitter (`fit_model`),
+  1D profile-likelihood scanner (`profile_beta_tilde`), pure-NumPy Goodman–Weare
+  affine-invariant ensemble MCMC (`run_ensemble_mcmc`, `fit_model_mcmc`), exact
+  admissibility-ceiling bisector (`find_beta_admissibility_bound`), physical
+  scale converter (`beta_tilde_to_scales`), and AIC/BIC comparator
+  (`compare_models`).
+- `scripts/run_desi_experiment.py`: reproducible end-to-end CLI running the full
+  model ladder (`B0`, `B1`, `M1`, `M1_a5`, `M2`, `M3_GR`, `M3`) across late-time
+  ($z \le 2.5$) and CMB-anchored ($z \le 10{,}000$) combinations, profile scans,
+  and ensemble MCMC, saving structured output to `out/desi_experiment_results.json`.
+- `tests/test_cosmo_fit.py` (5 tests, all pass, zero warnings): scale
+  conversions, admissibility hierarchy, 2D Gaussian MCMC, and unbiased
+  synthetic injection-recovery of injected $\Lambda$CDM and injected $\Lambda$GfE.
+- Full experimental report in `docs/desi_experiment.md` and validation log in
+  `docs/validation.md` §N.
 
-**Pass conditions:**
-1. Synthetic injection-recovery test recovers injected $\Lambda$CDM
-   ($\tilde\beta = 0$) and injected $\Lambda$GfE ($\tilde\beta > 0$) parameters
-   within $1\sigma$.
-2. Full dataset matrix runs reproducibly end-to-end with verified data
-   checksums, clean domain-boundary handling, and explicit comparison of
-   late-time-only ($z \le 2.33$) vs CMB-anchored ($z \le z_*$) constraints on
-   $\tilde\beta$.
-3. Every negative/null result (e.g., if pure GfE M1 fails to accelerate or if
-   DESI+CMB tightens $\tilde\beta \ll 1$ and disfavors GfE over CPL) is reported
-   verbatim as a scientific constraint, never massaged.
+**Verified pass conditions:**
+1. Synthetic injection-recovery recovers injected $\Lambda$CDM ($\tilde\beta=0$)
+   and injected $\Lambda$GfE ($\tilde\beta=1.6\times 10^{-3}$) within $1\sigma$
+   across MAP, profile likelihood, and ensemble MCMC.
+2. Full dataset matrix ran reproducibly with SHA-256 verified data, explicit
+   late-time ($z \le 2.5$) vs. pre-recombination ($z \le 10{,}000$) comparison,
+   and an audited UV tail (catching and removing an initial `z_max = 1150`
+   tail-rescaling artifact).
+3. All negative/null constraints reported verbatim: M1 ruled out at $>37\sigma$;
+   M2 best-fit $\tilde\beta = 0$ on all late-time probes ($\tilde\beta < 6.44\times 10^{-4}$
+   at 95% CL on DESI DR2 + DES-Y5; $\tilde\beta < 2.94\times 10^{-14}$ from
+   $z \le 10{,}000$ admissibility); M3 improvement comes from the GR scalar
+   potential $\lambda$, not from GfE's $\tilde\beta$.
 
 ---
 
@@ -669,15 +665,10 @@ Not blockers, but they should not be lost.
 
 ## Remaining sequence
 
-Phases 1, 2, 3.0, 3.1, all hygiene & hardening items, Phase 4.1 (verified
-observational datasets, distance engine, and DESI DR2 Table V/VI baseline
-likelihoods), and Phase 4.2 (unified cosmological GfE model ladder B0/B1/M1/M2/M3)
-are complete. What remains:
+Phases 1, 2, 3.0, 3.1, all hygiene & hardening items, and all of Phase 4
+(4.1 observational datasets & DESI DR2 Table V/VI likelihoods, 4.2 cosmological
+GfE model ladder B0/B1/M1/M2/M3, and 4.3 statistical inference, MCMC/profile
+bounds, and full DESI DR2 experimental report) are complete. What remains:
 
-1. **Phase 4.3 (`gfe/cosmo/fit.py`, `scripts/run_desi_experiment.py`)** —
-   joint parameter estimation, model comparison ($\Delta\chi^2$, AIC/BIC),
-   95% CL bounds on $\tilde\beta = \beta H_0^2$, reconstructed $w_{\text{eff}}(z)$
-   / $w_\Lambda(z)$, and full experimental report (`docs/desi_experiment.md` +
-   `docs/validation.md` §N).
-2. **Optional deferred physics target** — static spherically symmetric relaxation
+1. **Optional deferred physics target** — static spherically symmetric relaxation
    around Schwarzschild to probe the $O(\beta^2)$ ($r^{-4}$ / $C^3$) corrections.

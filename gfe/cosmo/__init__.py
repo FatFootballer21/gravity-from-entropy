@@ -47,6 +47,19 @@ from .distances import (
     z_star_hu_sugiyama,
     z_star_recfast,
 )
+from .fit import (
+    H0_100_EV,
+    MCMCResult,
+    ModelFitResult,
+    ProfileScanResult,
+    beta_tilde_to_scales,
+    compare_models,
+    find_beta_admissibility_bound,
+    fit_model,
+    fit_model_mcmc,
+    profile_beta_tilde,
+    run_ensemble_mcmc,
+)
 from .likelihoods import (
     BaselineFitResult,
     JointLikelihood,
@@ -121,4 +134,15 @@ __all__ = [
     "solve_m1_pure_gfe",
     "solve_m2_lambda_gfe",
     "solve_m3_scalar",
+    "H0_100_EV",
+    "beta_tilde_to_scales",
+    "find_beta_admissibility_bound",
+    "ModelFitResult",
+    "ProfileScanResult",
+    "MCMCResult",
+    "fit_model",
+    "profile_beta_tilde",
+    "run_ensemble_mcmc",
+    "fit_model_mcmc",
+    "compare_models",
 ]

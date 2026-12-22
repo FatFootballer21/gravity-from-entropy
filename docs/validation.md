@@ -1719,3 +1719,26 @@ All three hardening items from `PLAN.md` are implemented and verified (13 new te
 3. **General Dirac–Kähler `(φ, ω, ζ)` low-coupling reference** (`gfe/matter.py`, `tests/test_matter.py`):
    - Added `low_coupling_dirac_kahler_lagrangian` implementing [P1] Eq. (45)–(46) directly from covariant form inner products.
    - Verified on both curved FRW and non-diagonal PG de Sitter: exact `O(α, β)` trace identity `Tr_F(I − Θ)` matches Eq. (45)–(46) to `1e-11` for arbitrary random `(φ, ω, ζ)`; full nonlinear GQRE Lagrangian `-Σ ln λ` converges linearly across three decades (`1e-4..1e-6`, zero warnings); and toggling each piece (`ω`, `dω`, `ζ`, `dζ`, `dφ·δζ` cross-term, `m²`, `ξR`) moves `L` by the exact Eq. (45)–(46) delta.
+
+---
+
+## N. Phase 4: Observational cosmology verification against DESI DR2, SNe Ia, CMB, and Cosmic Chronometers
+
+Full experimental report: `docs/desi_experiment.md`. Implemented in `gfe/cosmo/{distances,datasets,likelihoods,models,fit}.py`, `scripts/fetch_cosmo_data.py`, `scripts/run_desi_experiment.py`, and `tests/test_cosmo_{likelihoods,models,fit}.py` (29 new tests, all passing with zero warnings).
+
+### N.1 Likelihood & distance-engine validation (Phase 4.1)
+- 16 official dataset files verified against `data/cosmo/manifest.json` (DESI DR2/DR1 BAO, Union3, Pantheon+ `zHD > 0.01`, DES-Y5, Moresco Cosmic Chronometers + 2020 systematic covariance) plus Planck 2018 compressed CMB priors (DESI DR2 Eq. 35 CamSpec $(\theta_*, \omega_b, \omega_{bc})$ and Chen–Huang–Wang 2019 $(R, \ell_A, \omega_b)$).
+- Closed-form Einstein–de Sitter, de Sitter, and pure-radiation distances match `< 1e-12`; shift-stabilized analytic $M_B$ marginalization matches 1D numerical profiling to `< 1e-10` on Union3, Pantheon+, and DES-Y5; Planck 2018 sound horizon reproduces $r_d = 147.09\,\text{Mpc}$ and $r_s(z_*) = 144.43\,\text{Mpc}$.
+- Baseline $\Lambda$CDM and CPL fits reproduce published DESI DR2 (`arXiv:2503.14738`) Table V/VI across `DESI DR2` alone ($\Omega_m = 0.2975 \pm 0.0086$, $r_d h = 101.54 \pm 0.74$) and `DESI DR2 + CMB + {Pantheon+, Union3, DES-Y5}` ($\Delta\chi^2 = -7.60, -13.83, -18.01$) within $0.1$–$0.5\sigma$.
+
+### N.2 Exact 5-mode flat-FRW reduction & model ladder (Phase 4.2)
+- `gfe.cosmo.models.eval_frw_gfe_5mode` collapses full 4D Eq. (66)–(68) on flat FRW identically (`< 1e-13` vs. `frw_field_equations`) to five modes $G_k = (1 - u_k)^{-1}$ with $S = G_0 + G_1 + 2G_3 - G_4$, $Q = G_0 + \frac{1}{2}(G_1 + G_2) + G_3$:
+  $$\text{LHS}_{00}/H_0^2 = 3 S E^2 + 3 E Q' - \tilde\Lambda_G, \qquad \text{LHS}_{ii}/(a^2 H_0^2) = -3 S E^2 - 2 S E' - 2 E S' - Q'' + \tilde\Lambda_G.$$
+- GR limits ($\tilde\beta \to 0$) pass to `< 1e-8` across M1 (Einstein–de Sitter), M2 ($\Lambda$CDM out to $z = 1200$), and M3 (GR quintessence, both exponential and quadratic). Free-evolution $|E_{00}(z)| = O(\tilde\beta^2)$ verified across decades $10^{-3} \to 10^{-4} \to 10^{-5}$. Domain violations $1 - u_k(z) \le 0$ cleanly return `admissible=False` / `loglike=-inf`.
+
+### N.3 Synthetic recovery & DESI DR2 observational constraints (Phase 4.3)
+- **Synthetic injection-recovery (`tests/test_cosmo_fit.py`):** MAP, profile likelihood, and pure-NumPy Goodman–Weare ensemble MCMC recover both injected $\Lambda$CDM ($\tilde\beta = 0$) and injected $\Lambda$GfE ($\tilde\beta = 1.6 \times 10^{-3}$) unbiasedly within $1\sigma$.
+- **Key observational findings (`out/desi_experiment_results.json`):**
+  - **Pure GfE (`M1`, $\Omega_\Lambda = 0$):** ruled out at $>37\sigma$ ($\Delta\chi^2 = +1409.9$ on DESI DR2, $+2156.0$ on DESI DR2 + DES-Y5); the $+\frac{15}{4}\tilde\beta\Omega_m^2(1+z)^6$ correction is stiff-like ($w > 0$) and never self-accelerates.
+  - **$\Lambda$GfE (`M2`):** late-time best-fit is $\tilde\beta = 0$ across every DESI DR2 (+ SNe + CC) combination ($\Delta\text{AIC} = +2.00$, $\Delta\text{BIC} = +2.56$ to $+7.52$), with 95% CL upper bounds $\tilde\beta < 1.47\times 10^{-3}$ (DESI DR2), $< 8.72\times 10^{-4}$ (+Pantheon+), and $< 6.44\times 10^{-4}$ (+DES-Y5; $M_\beta > 5.72\times 10^{-32}\,\text{eV}$), confirmed by ensemble MCMC. Requiring pre-recombination admissibility ($z \le 10{,}000$) tightens the ceiling to $\tilde\beta < 2.94 \times 10^{-14}$ ($M_\beta \ge 8.48 \times 10^{-27}\,\text{eV}$), rendering $\Lambda$GfE observationally indistinguishable from $\Lambda$CDM ($\Delta\text{AIC} > 0$, $\Delta\text{BIC} = +0.67$ to $+5.75$).
+  - **GfE + thawing scalar (`M3`):** the scalar slope $\lambda$ alone (`M3_GR`, $\tilde\beta = 0$) reproduces CPL's late-time $\Delta\chi^2$ (`-4.86` Pantheon+, `-8.28` Union3, `-12.34` DES-Y5) with better AIC/BIC; adding $\tilde\beta > 0$ provides no statistically justified improvement and violates early-universe admissibility by $>10$ orders of magnitude.
