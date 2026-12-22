@@ -562,50 +562,51 @@ test and prevent circular interpretation:
 
 ---
 
-### 4.2 Cosmological GfE model ladder (M1, M2, M3)
+### 4.2 Cosmological GfE model ladder (M1, M2, M3) — **DONE**
 
-**Modules:**
-- `gfe/cosmo/models.py`: unified interface returning $H(z)$, $H'(z)$,
-  $w_{\text{eff}}(z)$, $w_{\text{DE}}(z)$, $w_\Lambda(z)$, $\Lambda_G(z)$,
-  admissibility margin $\min_k(1 - u_k(z))$, and `(00)` constraint diagnostic
-  $E_{00}(z)$ for five models:
-  - **Baseline B0 — Flat $\Lambda$CDM** ($\Omega_m, H_0, \omega_b$ or $r_d$).
-  - **Baseline B1 — Flat CPL $w_0 w_a$CDM** ($\Omega_m, H_0, \omega_b, w_0, w_a$).
-  - **Model M1 — Pure GfE + matter & radiation ($\Lambda = 0$):**
-    extends the Phase 3 FRW machinery to include pressureless matter
-    $\rho_m(z) = \rho_{m0}(1+z)^3$ and radiation $\rho_r(z) = \rho_{r0}(1+z)^4$
-    with $\tilde\beta = \beta H_0^2$ as the sole modification to GR. Solves the
-    order-reduced modified Friedmann equation for $H(z)$ (checking both the
-    [A5] mean-field / value-level modified Friedmann equation and the full
-    Eq. (66)–(68) `(00)+(ij)` order-reduced system), explicitly mapping the
-    domain boundary $1 - u_k(z) = 0$.
-  - **Model M2 — $\Lambda$GfE ([A6], constant $\Lambda$ + dynamical GfE corrections):**
-    adds the constant Weyl-stationarity cosmological constant $\Lambda$ to
-    Model M1, so $\Omega_\Lambda$ is fixed by spatial flatness ($E_{00}(z=0)=0$)
-    and $\tilde\beta = \beta H_0^2 \ge 0$ is a single extra physical parameter
-    controlling the zero-free-shape entropic dark-energy correction
-    ($\Lambda_G(z)$ + $R_G \ne 3R$ + $D_{\mu\nu}$). Smoothly recovers flat
-    $\Lambda$CDM as $\tilde\beta \to 0$.
-  - **Model M3 — GfE + dynamical scalar dark energy (extending Phase 3.1):**
-    extends `gfe/simulate.py` to evolve a canonical real scalar $\phi(t)$
-    (supporting both quadratic $V(\phi) = \frac{1}{2}m^2\phi^2$ and thawing
-    exponential $V(\phi) = V_0 e^{-\lambda\phi}$) together with background
-    dust + radiation $\rho_m(a) + \rho_r(a)$ from high redshift to $z = 0$
-    (or backward from $z = 0$ on-shell initial data), tracking $H(z)$,
-    $w_{\text{eff}}(z)$, $w_\Lambda(z)$, $\Lambda_G(z)$, and $E_{00}(z)$, and
-    comparing $\tilde\beta > 0$ directly against $\tilde\beta = 0$ GR quintessence.
-- `tests/test_cosmo_models.py`.
+**Implemented modules:**
+- `gfe/cosmo/models.py`: unified `CosmoBackground` interface returning
+  `H_of_z`, $H'(z)$, $w_{\text{eff}}(z)$, $w_{\text{DE}}(z)$, $w_\Lambda(z)$,
+  $\Lambda_G(z)$, admissibility margin $\min_k(1 - u_k(z))$, and free-evolution
+  `(00)` / `(ij)` residuals $E_{00}(z), E_{ii}(z)$, built on the exact 5-mode
+  flat-FRW reduction of Eq. (66)–(68) (`eval_frw_gfe_5mode`, verified to
+  `< 1e-13` against the full 4D tensor jet engine `frw_field_equations`, and
+  ~5,000× faster):
+  - **Baseline B0 (`solve_b0_lcdm`)** & **Baseline B1 (`solve_b1_cpl`)** —
+    wrapped into the same `CosmoBackground` diagnostics interface.
+  - **Model M1 (`solve_m1_pure_gfe`)** — pure GfE + dust & radiation
+    ($\Omega_\Lambda = 0$), implementing both the full Eq. (66)–(68)
+    order-reduced `(00)+(ij)` solver (`variant="full"`) and the [A5]
+    value-level mean-field modified Friedmann equation
+    (`variant="mean_field_a5"`). On the GR-connected branch, the $O(\tilde\beta)$
+    shift scales as $+\frac{15}{4}\tilde\beta\Omega_m^2(1+z)^6$ (stiff-like,
+    $w_{\text{eff}} > 0$), so pure GfE + dust does not self-accelerate.
+  - **Model M2 (`solve_m2_lambda_gfe`)** — $\Lambda$GfE ([A6],
+    `arXiv:2610.34496`): constant Weyl-stationarity $\Lambda$ fixed on-shell at
+    $z = 0$ ($E(0)=1, E_{00}(0)=0, E_{ii}(0)=0$) plus free RK4 evolution of
+    $\ln E(N)$ via $E_{ii} = 0$, recovering flat $\Lambda$CDM smoothly as
+    $\tilde\beta \to 0$ (out to $z = 1200$) and adding the zero-free-shape
+    entropic correction $\delta(E^2) = \frac{15}{4}\tilde\beta\Omega_m^2((1+z)^6 - 1) + O(\tilde\beta^2)$.
+  - **Model M3 (`solve_m3_scalar`)** — GfE + thawing canonical scalar dark
+    energy (`potential="exponential"` $v_0 e^{-\lambda\varphi}$ or
+    `potential="quadratic"` $\frac{1}{6}(m/H_0)^2\varphi^2$) + dust & radiation,
+    initialized frozen and on-shell at $z_{\text{init}}$, evolved forward under
+    free evolution `(E_ii, eom_phi) = (0, 0)` with Brent shooting to $E(0) = 1$.
+- `JointLikelihood.evaluate_background` in `gfe/cosmo/likelihoods.py`: clean
+  domain-rejection sentinel (`loglike = -inf`, `chi2 = +inf`, zero NaNs) for
+  any inadmissible trajectory.
+- `tests/test_cosmo_models.py` (10 tests, all pass, zero warnings).
 
-**Pass conditions:**
-1. As $\tilde\beta \to 0$: M1 reduces to Einstein–de Sitter (with radiation),
-   M2 reduces to exact flat $\Lambda$CDM (`max |H_M2/H_LCDM - 1| < 1e-8`), and
-   M3 reduces to exact GR quintessence + dust/radiation (`< 1e-8`).
-2. Full Eq. (66)–(68) consistency: on M2 and M3, the order-reduced trajectory
-   maintains free-evolution $|E_{00}(z)| = O(\tilde\beta^2)$ across the entire
-   evaluated redshift range (verified by decade scaling $\tilde\beta = 10^{-3} \to 10^{-4}$).
-3. Admissibility guard: any parameter point violating $1 - u_k(z) > 0$ on the
-   required redshift interval returns a clean domain-rejection sentinel
-   ($\log\mathcal{L} = -\infty$) rather than NaN or silent clipping.
+**Verified pass conditions:**
+1. Exact 5-mode engine matches full 4D tensor jets `frw_field_equations` to
+   `< 1e-13`; GR limits as $\tilde\beta \to 0$ match Einstein–de Sitter (M1),
+   flat $\Lambda$CDM out to $z = 1200$ (M2), and GR quintessence (M3) to
+   `< 1e-8` (and `< 1e-9` at $\tilde\beta = 0$).
+2. Free-evolution $|E_{00}(z)| = O(\tilde\beta^2)$ across $[0, 2.5]$ verified
+   by decade scaling $\tilde\beta = 10^{-3} \to 10^{-4} \to 10^{-5}$ on M2 and
+   on both exponential and quadratic M3 (`ratio_45 ~ 100`).
+3. Admissibility guard cleanly rejects $1 - u_k(z) \le 0$ violations in both
+   late-time ($z \le 2.5$) and CMB ($z \le 1100$) regimes with `loglike = -inf`.
 
 ---
 
@@ -668,18 +669,15 @@ Not blockers, but they should not be lost.
 
 ## Remaining sequence
 
-Phases 1, 2, 3.0, 3.1, all hygiene & hardening items, and Phase 4.1 (verified
+Phases 1, 2, 3.0, 3.1, all hygiene & hardening items, Phase 4.1 (verified
 observational datasets, distance engine, and DESI DR2 Table V/VI baseline
-likelihoods) are complete. What remains:
+likelihoods), and Phase 4.2 (unified cosmological GfE model ladder B0/B1/M1/M2/M3)
+are complete. What remains:
 
-1. **Phase 4.2 (`gfe/cosmo/models.py`)** — cosmological background solvers for
-   all three GfE model variants (M1 pure GfE + matter, M2 $\Lambda$GfE,
-   M3 GfE + dynamical scalar dark energy) with exact GR limits, $O(\tilde\beta^2)$
-   constraint monitoring, and high-$z$ admissibility bounds.
-2. **Phase 4.3 (`gfe/cosmo/fit.py`, `scripts/run_desi_experiment.py`)** —
+1. **Phase 4.3 (`gfe/cosmo/fit.py`, `scripts/run_desi_experiment.py`)** —
    joint parameter estimation, model comparison ($\Delta\chi^2$, AIC/BIC),
    95% CL bounds on $\tilde\beta = \beta H_0^2$, reconstructed $w_{\text{eff}}(z)$
    / $w_\Lambda(z)$, and full experimental report (`docs/desi_experiment.md` +
    `docs/validation.md` §N).
-3. **Optional deferred physics target** — static spherically symmetric relaxation
+2. **Optional deferred physics target** — static spherically symmetric relaxation
    around Schwarzschild to probe the $O(\beta^2)$ ($r^{-4}$ / $C^3$) corrections.

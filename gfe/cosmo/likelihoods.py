@@ -263,6 +263,50 @@ class JointLikelihood:
             H_of_z, H0=H0, Omega_m=Omega_m, omega_b=omega_b, r_d=r_d
         )
 
+    def evaluate_background(
+        self,
+        bg,
+        *,
+        omega_b: float | None = None,
+        r_d: float | None = None,
+    ) -> dict[str, float | bool | str]:
+        """Evaluate chi^2 and loglike on a ``CosmoBackground`` with domain rejection.
+
+        If ``bg.admissible`` is ``False`` (e.g. ``1 - u_k(z) <= 0``), returns a
+        clean rejection sentinel ``chi2 = +inf``, ``loglike = -inf`` with zero
+        NaNs or silent clipping.
+        """
+        if not bg.admissible or bg.H_of_z is None:
+            return {
+                "admissible": False,
+                "reason": bg.reason,
+                "chi2": float("inf"),
+                "loglike": float("-inf"),
+            }
+        try:
+            br = self.breakdown(
+                bg.H_of_z,
+                H0=bg.H0,
+                Omega_m=bg.Omega_m,
+                omega_b=omega_b,
+                r_d=r_d,
+            )
+        except ValueError as exc:
+            return {
+                "admissible": False,
+                "reason": str(exc),
+                "chi2": float("inf"),
+                "loglike": float("-inf"),
+            }
+        c2 = float(br["total"])
+        return {
+            "admissible": True,
+            "reason": "",
+            "chi2": c2,
+            "loglike": -0.5 * c2,
+            **br,
+        }
+
 
 @dataclass(frozen=True)
 class BaselineFitResult:

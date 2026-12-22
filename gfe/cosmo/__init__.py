@@ -58,6 +58,15 @@ from .likelihoods import (
     fit_lcdm,
     predict_bao,
 )
+from .models import (
+    CosmoBackground,
+    eval_frw_gfe_5mode,
+    solve_b0_lcdm,
+    solve_b1_cpl,
+    solve_m1_pure_gfe,
+    solve_m2_lambda_gfe,
+    solve_m3_scalar,
+)
 
 __all__ = [
     "C_KM_S",
@@ -105,4 +114,11 @@ __all__ = [
     "BaselineFitResult",
     "fit_lcdm",
     "fit_cpl",
+    "CosmoBackground",
+    "eval_frw_gfe_5mode",
+    "solve_b0_lcdm",
+    "solve_b1_cpl",
+    "solve_m1_pure_gfe",
+    "solve_m2_lambda_gfe",
+    "solve_m3_scalar",
 ]
